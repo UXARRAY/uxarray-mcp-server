@@ -29,6 +29,12 @@ REMOTE_FAILED = "REMOTE_FAILED"
 TIMEOUT_EXPIRED = "TIMEOUT_EXPIRED"
 OPERATION_UNKNOWN = "OPERATION_UNKNOWN"
 NOT_CONFIGURED = "NOT_CONFIGURED"
+HPC_EXTRA_MISSING = "HPC_EXTRA_MISSING"
+
+HPC_EXTRA_HINT = (
+    "This machine lacks globus-compute-sdk, so it cannot reach any endpoint. "
+    'Install the extra here: pip install "uxarray-mcp[hpc]".'
+)
 
 _ENV_DIFF_WARNING = (
     r"(?s).*Environment differences detected between local SDK and endpoint.*"
@@ -75,8 +81,16 @@ def _executor_for(config: HPCConfig) -> Any:
         existing = _executors.get(key)
         if existing is not None and not getattr(existing, "_stopped", False):
             return existing
-        from globus_compute_sdk import Executor
-        from globus_compute_sdk.serialize import AllCodeStrategies, ComputeSerializer
+        # A missing local SDK must not reach _classify, which would blame
+        # the worker for a package this machine lacks.
+        try:
+            from globus_compute_sdk import Executor
+            from globus_compute_sdk.serialize import (
+                AllCodeStrategies,
+                ComputeSerializer,
+            )
+        except ImportError:
+            raise RemoteError(HPC_EXTRA_MISSING, HPC_EXTRA_HINT) from None
 
         serializer = ComputeSerializer(strategy_code=AllCodeStrategies())
         kwargs: dict[str, Any] = {"endpoint_id": key, "serializer": serializer}
@@ -235,7 +249,7 @@ def submit(
             warnings.filterwarnings("ignore", message=_ENV_DIFF_WARNING)
             future = executor.submit(shim.run_op, op, kwargs)
     except Exception as exc:
-        err = _classify(exc, name)
+        err = exc if isinstance(exc, RemoteError) else _classify(exc, name)
         err.operation_id = operation_id
         _fail(operation_id, err)
         raise err from None
@@ -321,6 +335,8 @@ def probe(endpoint: str | None = None, timeout_seconds: int = 60) -> dict[str, A
             f"No worker on {name} answered within {timeout_seconds}s. The "
             "manager may be up while the scheduler has granted no node yet.",
         )
+    except RemoteError:
+        raise
     except Exception as exc:
         raise _classify(exc, name) from None
     info["round_trip_seconds"] = round(time.monotonic() - started, 1)

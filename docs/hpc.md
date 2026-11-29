@@ -93,8 +93,9 @@ come back as one typed `error_code`, not a worker traceback:
 scheduler allocation expired; retry in a minute), `WORKER_LOST` (worker died
 mid-task: memory, or MPI, section 7), `FILE_NOT_FOUND_ON_WORKER`,
 `WORKER_MISSING_PACKAGE` (worker cannot import `uxarray_mcp` or `uxarray`),
-`REMOTE_FAILED` (anything else, with the traceback's last line) and
-`TIMEOUT_EXPIRED` (a probe got no answer). Section 8 maps each to a fix.
+`REMOTE_FAILED` (anything else, with the traceback's last line),
+`TIMEOUT_EXPIRED` (a probe got no answer) and `HPC_EXTRA_MISSING` (this
+machine lacks the `hpc` extra, so nothing was sent). Section 8 maps each to a fix.
 Version drift between your `uxarray` / `uxarray-mcp` and the worker's is
 added to `warnings` on the result, once per process per endpoint.
 
@@ -409,6 +410,7 @@ full-length, no NaNs, no error. Against a known-correct serial answer of
 | `REMOTE_FAILED: ... Failed to parse uxgrid information` | The `.nc` is forcing/initial-condition data, not a mesh | Point `grid_path` at the mesh file |
 | `status: running` with an `operation_id` | Call outlived the timeout; task still running | `get_operation(operation_id=..., wait_seconds=60)` |
 | `NOT_CONFIGURED` | No endpoint in config and none passed | `uxarray-mcp endpoints add <name> <uuid> --path-prefix /...` |
+| `HPC_EXTRA_MISSING` (manager status `sdk_missing`) | The machine running the server lacks `globus-compute-sdk`; the worker was never contacted | `pip install "uxarray-mcp[hpc]"` where the server runs |
 | Version drift warning, or old code after an update | Running workers hold old modules; or you updated the clone the worker does not import | Section 5; restart; `chrysalis_update.sh` / `ucar_update.sh --dry-run` show the imported path |
 | Work routed to the wrong cluster | Endpoint registered without `--path-prefix` | Add prefixes; check `uxarray-mcp endpoints list` |
 | Login loop / no endpoints visible | Wrong Globus identity | Sign in with the institutional identity or link it |
