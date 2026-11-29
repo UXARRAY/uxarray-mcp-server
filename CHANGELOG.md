@@ -6,6 +6,11 @@ built against; see `docs/release.md`. Versions through `0.3.1` were SemVer.
 
 ## Unreleased
 
+## 2026.11.1 — 2026-11-29
+
+Second release against uxarray 2026.11.0 (pin unchanged). Cut with
+`prepare_release.py --force`, since upstream has not moved.
+
 ### Added
 - Skills over MCP (`io.modelcontextprotocol/skills`). Two Agent Skills ship
   in the package, `uxarray-analysis` and `uxarray-hpc`, served as

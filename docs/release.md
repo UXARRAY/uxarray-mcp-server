@@ -20,6 +20,8 @@ uv sync --extra hpc --dev && uv run pytest -m hpc
 # Moves pyproject.toml, __init__.py, server.json, conda/recipe/meta.yaml,
 # the uxarray pin and CHANGELOG's Unreleased heading in one go.
 uv run python scripts/prepare_release.py --version 2026.11.0   # or --upstream / --no-upstream
+# Without a new uxarray on PyPI it prints release_needed=false and changes
+# nothing; add --force for a patch release within the same upstream month.
 uv lock && git diff --stat
 
 git commit -am "Release 2026.11.0" && git push
