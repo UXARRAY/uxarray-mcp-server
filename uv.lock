@@ -3279,7 +3279,7 @@ viz = [
 
 [[package]]
 name = "uxarray-mcp"
-version = "2026.11.0"
+version = "2026.11.1"
 source = { editable = "." }
 dependencies = [
     { name = "holoviews" },
