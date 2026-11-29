@@ -11,11 +11,23 @@ than letting a tag disagree with the published dist.
 
 ## Steps
 
+Every gate below runs before the tag. A release that is found broken
+afterwards costs a patch release, so each check here exists because a past
+release skipped it.
+
 ```bash
 git checkout main && git pull --ff-only
 uv run pre-commit run --all-files
 uv run pytest -m "not hpc and not live and not yac"
 uv sync --extra hpc --dev && uv run pytest -m hpc
+uv run pytest -m yac          # after any YAC change; CI never runs this lane
+
+# The wheel as a plain-pip user gets it: no extras, no endpoint.
+uv build -o /tmp/rel && uv venv /tmp/rel-venv --python 3.12
+uv pip install --python /tmp/rel-venv/bin/python /tmp/rel/*.whl
+uv run python scripts/check_mcp_handshake.py --command /tmp/rel-venv/bin/uxarray-mcp
+(cd /tmp && HOME=$(mktemp -d) /tmp/rel-venv/bin/uxarray-mcp doctor)   # exit 0
+uv run uxarray-mcp doctor     # with your endpoints: report any that are offline
 
 # Moves pyproject.toml, __init__.py, server.json, conda/recipe/meta.yaml,
 # the uxarray pin and CHANGELOG's Unreleased heading in one go.
@@ -33,14 +45,20 @@ which builds, `twine check`s, installs the wheel in a clean environment,
 publishes to PyPI by trusted publishing (environment `pypi`), and — when
 `CONDA_FEEDSTOCK_REPOSITORY` / `CONDA_FEEDSTOCK_TOKEN` are configured — opens
 a version-bump PR on the conda-forge feedstock from `conda/recipe/meta.yaml`.
-Without those settings it publishes PyPI and logs that the feedstock step was
-skipped.
+Without those settings it publishes PyPI and leaves a "conda not updated"
+warning on the run: the job is still green, so read the warning, not the
+colour.
 
-After publishing:
+After publishing, a release is done only when all of these hold:
 
 ```bash
-uv tool install uxarray-mcp && uxarray-mcp doctor
+gh run list --workflow release.yml -L 1        # success on attempt 1
+gh run view <id> --json jobs -q '.jobs[] | "\(.name) \(.conclusion)"'
+uvx --refresh --from "uxarray-mcp==<version>" uxarray-mcp doctor
 ```
+
+A job that needed a re-run, or a "conda not updated" warning, goes in the
+release notes and gets fixed before the next release, not explained away.
 
 Then update each HPC worker env (`pip install --no-deps --upgrade uxarray-mcp`
 and restart the endpoint; see [hpc.md](hpc.md)) — a released fix is absent on

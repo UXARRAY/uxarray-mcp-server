@@ -38,7 +38,7 @@ def invalidate_cache() -> None:
 
 
 def manager_status(config: HPCConfig, *, force: bool = False) -> dict[str, Any]:
-    """``registered`` | ``offline`` | ``unreachable`` | ``no_endpoint``."""
+    """``registered`` | ``offline`` | ``unreachable`` | ``no_endpoint`` | ``sdk_missing``."""
     endpoint_id = config.endpoint_id
     if not endpoint_id:
         return {"status": "no_endpoint", "message": "No endpoint configured."}
@@ -49,7 +49,17 @@ def manager_status(config: HPCConfig, *, force: bool = False) -> dict[str, Any]:
             return {**hit[1], "cached": True}
     name = config.endpoint_name or "default"
     try:
-        raw = _get_client().get_endpoint_status(endpoint_id)
+        try:
+            client = _get_client()
+        except ImportError:
+            from uxarray_mcp.remote.executor import HPC_EXTRA_HINT
+
+            return {
+                "status": "sdk_missing",
+                "endpoint": name,
+                "message": HPC_EXTRA_HINT,
+            }
+        raw = client.get_endpoint_status(endpoint_id)
         raw_status = raw.get("status", "unknown") if isinstance(raw, dict) else str(raw)
         payload: dict[str, Any] = {
             "status": _GLOBUS_TO_STATUS.get(raw_status, raw_status),

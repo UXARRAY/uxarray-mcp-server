@@ -6,6 +6,19 @@ built against; see `docs/release.md`. Versions through `0.3.1` were SemVer.
 
 ## Unreleased
 
+### Fixed
+- Without the `hpc` extra, `doctor` and every remote call reported
+  `WORKER_MISSING_PACKAGE`, telling the user to fix the cluster worker when the
+  package was missing on their own machine. They now return
+  `HPC_EXTRA_MISSING` (manager status `sdk_missing`) with the
+  `pip install "uxarray-mcp[hpc]"` fix, and nothing is sent to the endpoint.
+- The release workflow's PyPI check reused uv's cached "no such version"
+  answer on every retry, so v2026.11.1 needed a manual re-run. It now refreshes
+  the index each attempt, checks the installed version string, and runs
+  `doctor` on the fresh install.
+- A release without conda feedstock settings now leaves a visible
+  "conda not updated" warning; before, the skipped job just showed green.
+
 ## 2026.11.1 — 2026-11-29
 
 Second release against uxarray 2026.11.0 (pin unchanged). Cut with

@@ -30,7 +30,8 @@ comes back `status: "unverified"`, `physically_interpretable: false`.
 `{"status": "running", "operation_id": "op_…"}`. Collect with
 [`get_operation`](#get_operation). Remote failures return `status: "error"`
 with an `error_code` (`ENDPOINT_OFFLINE`, `NO_WORKER`, `WORKER_LOST`,
-`FILE_NOT_FOUND_ON_WORKER`, `WORKER_MISSING_PACKAGE`, `REMOTE_FAILED`).
+`FILE_NOT_FOUND_ON_WORKER`, `WORKER_MISSING_PACKAGE`, `REMOTE_FAILED`,
+`HPC_EXTRA_MISSING`).
 
 Paths may be local files, `healpix:<zoom>` (virtual HEALPix mesh, zoom ≤ 13),
 or remote URIs (`s3://`, `gs://`, `https://`, kerchunk references).

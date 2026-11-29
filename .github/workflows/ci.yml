@@ -139,6 +139,19 @@ jobs:
         /tmp/uxarray-mcp-wheel/bin/python scripts/check_mcp_handshake.py \
           --command /tmp/uxarray-mcp-wheel/bin/uxarray-mcp
 
+    - name: doctor without the hpc extra blames this machine, not a worker
+      # 2026.11.1 shipped telling plain-pip users their cluster worker lacked
+      # globus_compute_sdk. The wheel venv has no extras, which is exactly
+      # what a PyPI user gets.
+      env:
+        UXARRAY_MCP_CONFIG: /tmp/uxmcp-stub.yaml
+      run: |
+        printf 'hpc:\n  default_endpoint: stub\n  endpoints:\n    stub:\n      endpoint_id: 00000000-0000-0000-0000-000000000000\n      path_prefixes: [/tmp/]\n' > "$UXARRAY_MCP_CONFIG"
+        out=$(/tmp/uxarray-mcp-wheel/bin/uxarray-mcp doctor || true)
+        echo "$out"
+        echo "$out" | grep -q '"error_code": "HPC_EXTRA_MISSING"'
+        ! echo "$out" | grep -q WORKER_MISSING_PACKAGE
+
   test-hpc:
     runs-on: ubuntu-latest
     # HPC lane is non-blocking — requires Globus Compute which may not install cleanly

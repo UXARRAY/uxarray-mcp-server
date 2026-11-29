@@ -35,6 +35,7 @@ A remote call that outlives its timeout returns
 | `WORKER_LOST` | Worker died mid-task (memory or MPI) | Smaller request, or a bigger allocation |
 | `FILE_NOT_FOUND_ON_WORKER` | Path does not exist on the cluster | Check the path with `endpoint(action="probe_path")` |
 | `WORKER_MISSING_PACKAGE` | Worker cannot import `uxarray_mcp` or `uxarray` | `pip install --no-deps --upgrade uxarray-mcp` in the worker env, then restart |
+| `HPC_EXTRA_MISSING` | The server's own machine lacks `globus-compute-sdk`; nothing reached the worker | User runs `pip install "uxarray-mcp[hpc]"` where the server runs |
 | `REMOTE_FAILED` | The tool itself failed on the worker | Read the message; it is the same error a local run would give |
 
 Version drift between the local server and the worker shows in the status

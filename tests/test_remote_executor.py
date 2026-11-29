@@ -141,6 +141,42 @@ def test_unconfigured_endpoint_is_a_typed_error(state_dir):
     assert exc.value.code == executor.NOT_CONFIGURED
 
 
+@pytest.fixture
+def no_local_sdk(monkeypatch, state_dir):
+    """A plain `pip install uxarray-mcp`: the hpc extra is absent here."""
+    import sys
+
+    executor.reset()
+    monkeypatch.setitem(sys.modules, "globus_compute_sdk", None)
+    monkeypatch.setitem(sys.modules, "globus_compute_sdk.serialize", None)
+
+
+def test_missing_local_sdk_is_not_blamed_on_the_worker(no_local_sdk, config):
+    with pytest.raises(executor.RemoteError) as exc:
+        executor.submit("x", {}, config=config)
+    assert exc.value.code == executor.HPC_EXTRA_MISSING
+    assert exc.value.operation_id
+    assert "uxarray-mcp[hpc]" in str(exc.value)
+    assert "worker" not in str(exc.value).lower()
+
+
+def test_probe_without_local_sdk_reports_the_extra(no_local_sdk, monkeypatch, config):
+    monkeypatch.setattr(executor, "load_config", lambda: config)
+    with pytest.raises(executor.RemoteError) as exc:
+        executor.probe()
+    assert exc.value.code == executor.HPC_EXTRA_MISSING
+
+
+def test_manager_status_without_local_sdk(no_local_sdk, monkeypatch, config):
+    from uxarray_mcp.remote import health
+
+    monkeypatch.setattr(health, "_client", None)
+    health.invalidate_cache()
+    out = health.manager_status(config.for_endpoint(endpoint="ep"), force=True)
+    assert out["status"] == "sdk_missing"
+    assert "uxarray-mcp[hpc]" in out["message"]
+
+
 def test_shim_is_self_contained():
     """The shipped function must not reference module globals."""
     import inspect
