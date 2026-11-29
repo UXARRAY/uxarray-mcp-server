@@ -3240,7 +3240,7 @@ wheels = [
 
 [[package]]
 name = "uxarray"
-version = "2026.10.1"
+version = "2026.11.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "antimeridian" },
@@ -3255,9 +3255,9 @@ dependencies = [
     { name = "shapely" },
     { name = "xarray" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0e/1b/3aa2dd94cae0968fa593fc560252fbdffe0858864fccc00a544e6f1283d6/uxarray-2026.10.1.tar.gz", hash = "sha256:893ff6b5dd8af24a26fdc7f20677e233e428fa2dfe076b0f222040cc82091e3d", size = 301315, upload-time = "2026-10-30T22:20:10.148Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ac/77/d9094ba1aae8b400df1d8987a7a29279cc1b183aaeca1903eb10197913f4/uxarray-2026.11.0.tar.gz", hash = "sha256:b3bbb2c9779f2c11f74cfda6428820b0a977f073e9e111823a7f20c83eefe025", size = 322151, upload-time = "2026-11-29T15:13:48.081Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/10/fe/a6f1446b262db6c9f1abb5944bdad3d903fc44962137abd602b1db4fb468/uxarray-2026.10.1-py3-none-any.whl", hash = "sha256:6240d2b2368a7776ba887ce9cdbaf7fc7d63a9302b3c9c6908fe09ecda32d79b", size = 323058, upload-time = "2026-10-30T22:20:08.107Z" },
+    { url = "https://files.pythonhosted.org/packages/97/74/40ee14472064bcc54fb1fe004f3c0db886c9651ed64c08bc149cc2ba094b/uxarray-2026.11.0-py3-none-any.whl", hash = "sha256:1fc72b80102a9afabeadff7fd144204780b3e96dda3cb6ccd8dc10f07bbc5a15", size = 343988, upload-time = "2026-11-29T15:13:46.324Z" },
 ]
 
 [package.optional-dependencies]
@@ -3279,7 +3279,7 @@ viz = [
 
 [[package]]
 name = "uxarray-mcp"
-version = "2026.10.1"
+version = "2026.11.0"
 source = { editable = "." }
 dependencies = [
     { name = "holoviews" },
@@ -3316,7 +3316,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0.1" },
     { name = "toolregistry", specifier = ">=0.21.0" },
     { name = "toolregistry-server", extras = ["mcp"], specifier = ">=0.9.0" },
-    { name = "uxarray", extras = ["geo", "viz"], specifier = ">=2026.10.1,<2026.11" },
+    { name = "uxarray", extras = ["geo", "viz"], specifier = ">=2026.11.0,<2026.12" },
 ]
 provides-extras = ["hpc"]
 

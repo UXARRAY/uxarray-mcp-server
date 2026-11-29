@@ -5,4 +5,4 @@ Globus Compute worker that has only uxarray installed, so the package root
 cannot pull in the server stack.
 """
 
-__version__ = "2026.10.1"
+__version__ = "2026.11.0"
