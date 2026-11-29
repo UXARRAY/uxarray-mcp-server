@@ -366,7 +366,7 @@ own engine, and without YAC the YAC methods report the missing library.
 `conservative_remap_available`.
 
 ```bash
-uv run python scripts/hpc_build_yac.py --endpoint ucar --prefix '~/opt/yac-3.20.2' --yac-version v3.20.2
+uv run python scripts/hpc_build_yac.py --endpoint ucar --prefix '~/opt/yac-3.21.0' --yac-version v3.21.0
 WITH_YAC=1 ./scripts/ucar_endpoint.sh configure && WITH_YAC=1 ./scripts/ucar_endpoint.sh restart
 ```
 

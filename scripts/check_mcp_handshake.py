@@ -27,9 +27,14 @@ async def _check(command: str) -> None:
             )
             if result.is_error:
                 raise RuntimeError(f"inspect_dataset failed: {result.content}")
+            # Skills are package data; a wheel built without them still serves
+            # every tool, so read one to prove they shipped.
+            skill = await session.read_resource("skill://uxarray-analysis/SKILL.md")
+            if "name: uxarray-analysis" not in skill.contents[0].text:
+                raise RuntimeError("skill://uxarray-analysis/SKILL.md is not served")
             print(
                 f"MCP handshake passed: {initialized.server_info.name} "
-                f"with {len(listed.tools)} tools"
+                f"with {len(listed.tools)} tools and skills"
             )
 
 

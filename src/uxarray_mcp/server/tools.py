@@ -708,8 +708,8 @@ def remap(
     Give target_grid_path for mesh-to-mesh, or target_lon + target_lat (1-D
     lists) for a rectilinear target. method: nearest_neighbor,
     inverse_distance_weighted, bilinear (UXarray engine) or conservative,
-    nnn, dnn, average (YAC, must be installed where the remap runs; only
-    conservative preserves the integral). Reports source_coverage; a target
+    nnn, dnn, average, ncc, rbf, bernstein_bezier (YAC, must be installed
+    where the remap runs; only conservative preserves the integral). Reports source_coverage; a target
     the source does not reach at all is refused.
     """
     grid_path, data_path = _resolve(session_id, dataset_handle, grid_path, data_path)

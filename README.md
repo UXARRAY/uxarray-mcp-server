@@ -55,6 +55,13 @@ square metres, and plot the mesh over the North Atlantic."*
 Parameters, refusal rules and result shapes: [docs/tools.md](docs/tools.md)
 (which also covers the optional REST/OpenAPI server and tool hints).
 
+The server also ships two [Agent Skills](https://agentskills.io/) over MCP
+([Skills extension](https://modelcontextprotocol.io/extensions/skills/overview)):
+`uxarray-analysis` (the order to call the tools in, and how to read refusals)
+and `uxarray-hpc` (endpoint checks and error codes). Clients that support the
+extension discover them automatically; others can read
+`skill://uxarray-analysis/SKILL.md` as an ordinary resource.
+
 ## When your data is on a cluster
 
 Everything above runs on your laptop. If the files live on an HPC system

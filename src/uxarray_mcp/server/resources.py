@@ -216,6 +216,22 @@ def list_artifacts(
     return resources, next_cursor
 
 
+def _list_page(cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
+    """Artifacts, with the bundled skills ahead of them on the first page."""
+    from uxarray_mcp.server.skills import skill_resources
+
+    page, next_cursor = list_artifacts(cursor)
+    if cursor is None:
+        page = skill_resources() + page
+    return page, next_cursor
+
+
+def _read(uri: str) -> dict[str, Any]:
+    from uxarray_mcp.server.skills import is_skill_uri, read_skill_file
+
+    return read_skill_file(uri) if is_skill_uri(uri) else read_artifact(uri)
+
+
 def attach_artifact_resources(server: Any) -> Any:
     """Register ``resources/list`` and ``resources/read`` on an MCP server.
 
@@ -232,14 +248,14 @@ def attach_artifact_resources(server: Any) -> Any:
         return server
 
     async def on_list_resources(ctx: Any, params: Any) -> Any:
-        page, next_cursor = list_artifacts(getattr(params, "cursor", None))
+        page, next_cursor = _list_page(getattr(params, "cursor", None))
         return types.ListResourcesResult(
             resources=[types.Resource(**item) for item in page],
             nextCursor=next_cursor,
         )
 
     async def on_read_resource(ctx: Any, params: Any) -> Any:
-        contents = read_artifact(str(params.uri))
+        contents = _read(str(params.uri))
         if "text" in contents:
             block: Any = types.TextResourceContents(**contents)
         else:
@@ -267,7 +283,7 @@ def attach_artifact_resources(server: Any) -> Any:
 
     async def _list_resources(req: Any) -> Any:
         cursor = getattr(getattr(req, "params", None), "cursor", None)
-        page, next_cursor = list_artifacts(cursor)
+        page, next_cursor = _list_page(cursor)
         return types.ListResourcesResult(
             resources=[types.Resource(**item) for item in page],
             nextCursor=next_cursor,
@@ -288,7 +304,7 @@ def attach_artifact_resources(server: Any) -> Any:
     async def _read_resource(uri: Any) -> Any:
         from mcp.server.lowlevel.helper_types import ReadResourceContents
 
-        contents = read_artifact(str(uri))
+        contents = _read(str(uri))
         if "text" in contents:
             payload: Any = contents["text"]
         else:

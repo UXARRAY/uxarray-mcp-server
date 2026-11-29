@@ -48,8 +48,8 @@ def remote_build_yac(
     venv_python: str = "~/venvs/globus-compute/bin/python",
     mpi_root: str = "/gpfs/fs1/soft/improv/software/spack-built/linux-rhel8-zen3/gcc-13.2.0/openmpi-5.0.1-g3zfkn6",
     gcc_lib: str = "/gpfs/fs1/soft/improv/software/spack-built/linux-rhel8-x86_64/gcc-8.5.0/gcc-13.2.0-iyqxotb/lib64",
-    yac_version: str = "v3.20.2",
-    yaxt_version: str = "v0.11.5.1",
+    yac_version: str = "v3.21.0",
+    yaxt_version: str = "v0.12.2.2",
     make_jobs: int = 8,
     module_loads: str = "",
     timeout_seconds: int = 1800,
@@ -181,8 +181,8 @@ def main() -> int:
         "--gcc-lib",
         default="/gpfs/fs1/soft/improv/software/spack-built/linux-rhel8-x86_64/gcc-8.5.0/gcc-13.2.0-iyqxotb/lib64",
     )
-    p.add_argument("--yac-version", default="v3.20.2")
-    p.add_argument("--yaxt-version", default="v0.11.5.1")
+    p.add_argument("--yac-version", default="v3.21.0")
+    p.add_argument("--yaxt-version", default="v0.12.2.2")
     p.add_argument(
         "--module-loads",
         default="",

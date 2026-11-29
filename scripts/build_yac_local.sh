@@ -19,8 +19,8 @@
 # describes.
 set -euo pipefail
 
-YAC_VERSION="v3.20.2"
-YAXT_VERSION="v0.11.5.1"
+YAC_VERSION="v3.21.0"
+YAXT_VERSION="v0.12.2.2"
 PREFIX=""
 BUILD_ROOT=""
 PYTHON="${PYTHON:-}"
@@ -35,8 +35,8 @@ Usage: build_yac_local.sh [options]
   --prefix DIR        Install prefix (default: ~/opt/yac-<version>)
   --build-root DIR    Scratch build tree (default: ~/build/yac-<version>)
   --python PATH       Interpreter to build bindings against (default: python3)
-  --yac-version TAG   YAC git tag (default: v3.20.2)
-  --yaxt-version TAG  YAXT git tag (default: v0.11.5.1)
+  --yac-version TAG   YAC git tag (default: v3.21.0)
+  --yaxt-version TAG  YAXT git tag (default: v0.12.2.2)
   --jobs N            Parallel make jobs (default: detected core count)
   --check             Run preflight checks and exit without building
   --link-into-venv    Also write a .pth into --python's site-packages, so that
