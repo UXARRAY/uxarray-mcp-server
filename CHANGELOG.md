@@ -4,7 +4,15 @@ All notable changes are recorded here. Dates are ISO 8601 (UTC). Releases are
 CalVer, `<year>.<month>.<patch>`, mirroring the `uxarray` release they were
 built against; see `docs/release.md`. Versions through `0.3.1` were SemVer.
 
-## Unreleased
+## 2026.11.0 — 2026-11-29
+
+Built against uxarray 2026.11.0 (pin `>=2026.11.0,<2026.12`). All 155 core
+tests, the hpc lane, pre-commit and the MCP handshake pass on the new
+upstream; no code change was needed — the breaking changes in 2026.11.0
+(structured input rejected by `open_grid`, grids keep only grid variables)
+do not touch any path this server uses. toolregistry 0.21.0 and
+toolregistry-server 0.9.0 remain the latest on PyPI. This is the v2 rebuild
+plus REST/hints docs (PR #202); the pre-rebuild tree is at `archive/pre-v2`.
 
 ### Removed
 - Research material that lived beside the server: `benchmarks/`, `evals/`,

@@ -201,7 +201,7 @@ hpc:
   default_endpoint: chrysalis
   endpoints:
     chrysalis:
-      endpoint_id: 3cca8be6-55ec-4386-b7fd-f6c1e161d52b
+      endpoint_id: <endpoint-uuid>
       path_prefixes: [/lcrc/]
       provider: slurm          # optional: slurm | pbs | local
       timeout_seconds: 1800    # optional; the default

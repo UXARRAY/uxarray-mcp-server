@@ -1,6 +1,6 @@
 [project]
 name = "uxarray-mcp"
-version = "2026.10.1"
+version = "2026.11.0"
 description = "MCP server for analyzing unstructured meshes with UXarray"
 readme = "README.md"
 keywords = ["uxarray", "mcp", "unstructured grids", "scientific computing", "globus compute"]
@@ -31,7 +31,7 @@ dependencies = [
     "pyyaml>=6.0.1",
     # [geo,viz]: cartopy, healpix, hvplot, geopandas are extras upstream and
     # this server imports them directly.
-    "uxarray[geo,viz]>=2026.10.1,<2026.11",
+    "uxarray[geo,viz]>=2026.11.0,<2026.12",
 ]
 
 [project.optional-dependencies]
