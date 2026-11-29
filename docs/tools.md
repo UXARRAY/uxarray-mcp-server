@@ -105,8 +105,9 @@ units warn with `UNITS_UNDECLARED`. Local only.
 Mesh-to-mesh (`target_grid_path`) or to a lon/lat grid (`target_lon`,
 `target_lat` as 1-D lists). `method`: `nearest_neighbor`,
 `inverse_distance_weighted`, `bilinear` on UXarray's engine;
-`conservative`, `nnn`, `dnn`, `average` on YAC (must be installed where the
-remap runs; only `conservative` preserves the integral and every other
+`conservative`, `nnn`, `dnn`, `average`, `ncc`, `rbf`, `bernstein_bezier`
+on YAC (must be installed where the remap runs; only `conservative`
+preserves the integral and every other
 method carries `REMAP_METHOD_NOT_CONSERVATIVE`). `whole_dataset=True`
 regrids every variable. `source_coverage` reports how much of the target the
 source reaches; zero is refused. Returns `result_handle`.
@@ -173,6 +174,26 @@ returned `status: "running"`, or reads the stored operation record.
 | `model_evaluation` | `climatology_anomaly` | `hpc_diagnose`, plus the
 paths/variables that topic needs. Returns a numbered plan naming the exact
 tool calls to make and how to read their results — instructions, not data.
+
+---
+
+## Skills
+
+Besides tools, the server serves two skills under the MCP Skills extension
+(`io.modelcontextprotocol/skills`), so a supporting client (VS Code 1.147+,
+for example) can load them without a separate install:
+
+| Skill | URI | Covers |
+|---|---|---|
+| `uxarray-analysis` | `skill://uxarray-analysis/SKILL.md` | Call order, refusals and `acknowledge`, choices that change the science (conservative remap, bbox semantics, longitudes) |
+| `uxarray-hpc` | `skill://uxarray-hpc/SKILL.md` | Endpoint checks, long-running operations, remote `error_code` table |
+
+The extension is advertised on the 2026-07-28 protocol (`server/discover`),
+with `skills/list` and `skills/get` returning each file's `sha256` digest and
+size. On any protocol version the files are listed by `resources/list` and
+read with `resources/read`. They live in `src/uxarray_mcp/skills/` and ship
+with the package, so they always match the installed tools. `guide` is the
+per-call counterpart: it fills in your paths and variables.
 
 ---
 

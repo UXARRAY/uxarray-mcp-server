@@ -29,7 +29,6 @@ from typing import Any, AsyncIterator
 import anyio
 from mcp import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
-from mcp.types import InitializeResult
 
 from uxarray_mcp.server.app import make_mcp_server
 
@@ -46,12 +45,18 @@ def wire(model: Any) -> Any:
 
 
 @asynccontextmanager
-async def connect() -> AsyncIterator[tuple[ClientSession, InitializeResult]]:
+async def connect(
+    modern: bool = False,
+) -> AsyncIterator[tuple[ClientSession, Any]]:
     """Run the real MCP server in-process; yield a connected client session.
 
     The server is driven through ``Server.run`` with the same initialisation
     options the stdio entry point builds, so the ``tools/list`` cache hints
     and the tools-changed notification options are the ones users get.
+
+    ``modern=True`` negotiates through ``server/discover`` (2026-07-28)
+    instead of ``initialize``. Extension capabilities such as skills exist
+    only on that wire; the legacy handshake sieves them out.
     """
     from toolregistry_server.adapters.mcp._compat import (
         tools_changed_notification_options,
@@ -78,6 +83,6 @@ async def connect() -> AsyncIterator[tuple[ClientSession, InitializeResult]]:
 
             tg.start_soon(_serve)
             async with ClientSession(*client_streams) as session:
-                init = await session.initialize()
+                init = await (session.discover() if modern else session.initialize())
                 yield session, init
             tg.cancel_scope.cancel()

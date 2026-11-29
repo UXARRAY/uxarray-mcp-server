@@ -10,6 +10,7 @@ from toolregistry_server.app import App
 from uxarray_mcp import __version__
 from uxarray_mcp.server.registry import build_registry
 from uxarray_mcp.server.resources import attach_artifact_resources
+from uxarray_mcp.server.skills import attach_skills
 
 if TYPE_CHECKING:
     from toolregistry import ToolRegistry
@@ -42,7 +43,7 @@ class UXarrayApp(App):
         return build_registry()
 
     def serve_mcp(self, **kwargs: Any) -> None:
-        """Run the MCP adapter with cache hints and artifact resources attached."""
+        """Run the MCP adapter with cache hints, artifact resources and skills attached."""
         from toolregistry_server.adapters.mcp import MCPAdapter
 
         route_table = self._make_route_table(self.prepare_registry())
@@ -54,7 +55,7 @@ class UXarrayApp(App):
             list_tools_cache_scope=LIST_TOOLS_CACHE_SCOPE,
         )
         _stamp_version(adapter.server)
-        attach_artifact_resources(adapter.server)
+        attach_skills(attach_artifact_resources(adapter.server))
         adapter.run(**kwargs)
 
 
@@ -74,4 +75,4 @@ def make_mcp_server() -> Any:
         list_tools_cache_scope=LIST_TOOLS_CACHE_SCOPE,
     )
     _stamp_version(server)
-    return attach_artifact_resources(server)
+    return attach_skills(attach_artifact_resources(server))

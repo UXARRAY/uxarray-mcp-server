@@ -2,15 +2,15 @@
 
 UXarray exposes two engines behind one accessor. Its own implements
 ``nearest_neighbor``, ``inverse_distance_weighted`` and ``bilinear``; YAC,
-when its Python bindings are importable, adds ``nnn``, ``dnn``, ``average``
-and ``conservative``. Conservative remapping is the one that matters for
-fluxes, and it exists only on the YAC side.
+when its Python bindings are importable, adds ``nnn``, ``dnn``, ``average``,
+``ncc``, ``rbf``, ``bernstein_bezier`` and ``conservative``. Conservative
+remapping is the one that matters for fluxes, and it exists only on the YAC
+side.
 
 A caller can say either ``backend="yac", yac_method="conservative"`` or the
 shorter ``method="conservative"``; both mean the same call. This module turns
 whichever was said into one canonical triple so the local and remote paths
-dispatch identically. The remote payload in ``remote/compute_functions.py``
-inlines the same rules, because the worker has no ``uxarray_mcp`` to import.
+dispatch identically.
 """
 
 from __future__ import annotations
@@ -21,7 +21,16 @@ from dataclasses import dataclass
 UXARRAY_METHODS = ("nearest_neighbor", "inverse_distance_weighted", "bilinear")
 
 #: YAC interpolation stacks reachable through UXarray's ``backend="yac"``.
-YAC_METHODS = ("nnn", "dnn", "average", "conservative")
+#: ncc, rbf and bernstein_bezier need uxarray >= 2026.11.0 (YAC 3.21 bindings).
+YAC_METHODS = (
+    "nnn",
+    "dnn",
+    "average",
+    "ncc",
+    "rbf",
+    "bernstein_bezier",
+    "conservative",
+)
 
 
 @dataclass(frozen=True)

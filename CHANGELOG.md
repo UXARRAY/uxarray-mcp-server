@@ -4,6 +4,30 @@ All notable changes are recorded here. Dates are ISO 8601 (UTC). Releases are
 CalVer, `<year>.<month>.<patch>`, mirroring the `uxarray` release they were
 built against; see `docs/release.md`. Versions through `0.3.1` were SemVer.
 
+## Unreleased
+
+### Added
+- Skills over MCP (`io.modelcontextprotocol/skills`). Two Agent Skills ship
+  in the package, `uxarray-analysis` and `uxarray-hpc`, served as
+  `skill://<name>/SKILL.md` resources. On the 2026-07-28 protocol the
+  extension is advertised and `skills/list` / `skills/get` return each
+  file's sha256 digest and size; on older protocols and mcp 1.x the same
+  files are listed and read through `resources/*`. No new tool.
+- `remap` accepts the YAC methods `ncc`, `rbf` and `bernstein_bezier`
+  (uxarray 2026.11.0, YAC 3.21). All three carry
+  `REMAP_METHOD_NOT_CONSERVATIVE`.
+- `tests/test_remap_yac.py` (`-m yac`): conservative smoke plus every YAC
+  method through the real tool; skips when YAC is not importable.
+
+### Changed
+- YAC build defaults move to v3.21.0 / YAXT v0.12.2.2, matching uxarray's
+  CI since #1907 (`build_yac_local.sh`, `hpc_build_yac.py`,
+  `build_yac_casper.sh`). Verified locally on macOS: the yac lane passes.
+  The Chrysalis and Casper endpoint defaults stay at 3.20.2 until a 3.21
+  build is verified on each.
+- `scripts/check_mcp_handshake.py` also reads a skill resource, so a wheel
+  missing its package data fails the check.
+
 ## 2026.11.0 — 2026-11-29
 
 Built against uxarray 2026.11.0 (pin `>=2026.11.0,<2026.12`). All 155 core
