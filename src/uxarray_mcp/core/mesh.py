@@ -269,6 +269,9 @@ def attach_grid(dataset: Any, grid: Any) -> Any:
     counts that happen to be equal, a length match cannot distinguish them, and
     silently picking one would mislocate the data onto the wrong mesh elements.
     """
+    # Before renaming by length, which could relabel a wrong-length
+    # nVertices as n_face and hide the mismatch.
+    check_element_counts(dataset, grid)
     sizes = _element_counts(grid, with_edges=True)
     ambiguous = len(set(sizes.values())) != len(sizes)
 

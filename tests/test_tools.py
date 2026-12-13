@@ -702,3 +702,12 @@ def test_every_missing_path_must_be_claimed(state_dir, tmp_path, monkeypatch):
             variable_name="tas",
         )
     assert sent == []
+
+
+def test_mpas_node_dim_is_not_relabelled_as_faces(state_dir, tmp_path):
+    grid = ux.Grid.from_healpix(zoom=1)
+    assert grid.n_face != grid.n_node
+    data = tmp_path / "verts.nc"
+    xr.Dataset({"t": (["nVertices"], np.ones(grid.n_face))}).to_netcdf(data)
+    with pytest.raises(ValueError, match="'nVertices' has"):
+        t.inspect_dataset(grid_path="healpix:1", data_path=str(data))
