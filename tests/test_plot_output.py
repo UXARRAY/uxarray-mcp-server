@@ -274,3 +274,85 @@ def test_validate_probes_plot_output_dir(remote_ep, monkeypatch):
     monkeypatch.setattr(health, "all_manager_statuses", lambda *a, **k: [])
     out = t.endpoint(action="validate", endpoint="ep")
     assert out["plot_output_dir"]["writable"] is True and out["passed"] is True
+
+
+# ------------------------------------------------- review regressions
+
+
+def test_name_taken_during_render_is_not_clobbered(tmp_path):
+    target = str(tmp_path / "race.png")
+    spec = {"dir": str(tmp_path), "name": "race.png", "overwrite": False}
+    assert plot_output.resolve_target(spec) == target
+    with open(target, "wb") as fh:  # another call wins the name mid-render
+        fh.write(b"first")
+    with pytest.raises(plot_output.PlotOutputError, match="created while"):
+        plot_output.write_png(PNG_MAGIC, target, spec)
+    with open(target, "rb") as fh:
+        assert fh.read() == b"first"
+    assert [p.name for p in tmp_path.iterdir()] == ["race.png"]  # no temp left
+
+
+def test_no_clobber_falls_back_without_hard_links(tmp_path, monkeypatch):
+    def no_links(*_a: Any, **_k: Any) -> None:
+        raise OSError(1, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", no_links)
+    target = str(tmp_path / "p.png")
+    info = plot_output.write_png(PNG_MAGIC, target, {"overwrite": False})
+    assert info["path"] == target
+    with open(target, "rb") as fh:
+        assert fh.read() == PNG_MAGIC
+    with pytest.raises(plot_output.PlotOutputError):
+        plot_output.write_png(PNG_MAGIC, target, {"overwrite": False})
+
+
+def test_plot_is_annotated_as_writing():
+    from uxarray_mcp.server.registry import build_registry
+
+    meta = build_registry().get_tool("plot").metadata
+    assert meta.read_only_hint is False
+    assert meta.idempotent_hint is False
+    assert meta.destructive_hint is False
+
+
+def test_redeemed_plot_with_output_error_is_refused(monkeypatch):
+    monkeypatch.setattr(
+        executor, "redeem", lambda *_a, **_k: {"output_error": "/x is not writable"}
+    )
+    out = t.get_operation("op_123")
+    assert out["outcome"] == "input_required"
+    assert "/x is not writable" in json.dumps(out)
+
+
+def test_validate_probe_uses_the_probe_timeout(remote_ep, monkeypatch):
+    from uxarray_mcp.remote import health
+
+    remote_ep()
+    monkeypatch.setattr(health, "worker_probe", lambda *a, **k: {"status": "active"})
+    monkeypatch.setattr(health, "all_manager_statuses", lambda *a, **k: [])
+    seen: dict[str, Any] = {}
+    real = executor.submit
+
+    def spy(op: str, kwargs: dict[str, Any], **kw: Any) -> dict[str, Any]:
+        seen[op] = kw.get("timeout_seconds")
+        return real(op, kwargs, **kw)
+
+    monkeypatch.setattr(executor, "submit", spy)
+    t.endpoint(action="validate", endpoint="ep", probe_timeout_seconds=7)
+    assert seen["probe_plot_dir"] == 7
+
+
+def test_validate_does_not_pass_on_an_unfinished_probe(remote_ep, monkeypatch):
+    from uxarray_mcp.remote import health
+
+    remote_ep()
+    monkeypatch.setattr(health, "worker_probe", lambda *a, **k: {"status": "active"})
+    monkeypatch.setattr(health, "all_manager_statuses", lambda *a, **k: [])
+    monkeypatch.setattr(
+        executor,
+        "submit",
+        lambda *a, **k: {"status": "running", "operation_id": "op_9"},
+    )
+    out = t.endpoint(action="validate", endpoint="ep", probe_timeout_seconds=1)
+    assert out["plot_output_dir"]["writable"] is None
+    assert out["passed"] is False

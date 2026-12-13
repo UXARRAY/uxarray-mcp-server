@@ -129,7 +129,15 @@ def write_png(png: bytes, path: str, output: dict[str, Any]) -> dict[str, Any]:
         with os.fdopen(fd, "wb") as fh:
             fh.write(png)
         os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        if output.get("overwrite"):
+            os.replace(tmp, path)
+        else:
+            _commit_no_clobber(tmp, path)
+    except FileExistsError:
+        raise PlotOutputError(
+            f"{path} was created while the plot rendered. Pass overwrite=True "
+            "to replace it, or choose another output_name."
+        ) from None
     except OSError as exc:
         raise PlotOutputError(
             f"Writing {path} on {_host()} failed: {exc.strerror or exc}."
@@ -144,6 +152,27 @@ def write_png(png: bytes, path: str, output: dict[str, Any]) -> dict[str, Any]:
         "mode": f"{mode:04o}",
         "host": _host(),
     }
+
+
+def _commit_no_clobber(tmp: str, path: str) -> None:
+    """Move ``tmp`` to ``path`` atomically, failing if ``path`` already exists.
+
+    The existence check in :func:`resolve_target` runs before rendering, so a
+    second call aiming at the same name could otherwise replace the first
+    one's PNG. ``os.link`` refuses an existing target atomically. Filesystems
+    without hard links fall back to reserving the name with ``O_EXCL`` and
+    replacing that placeholder, which leaves an empty file visible briefly.
+    """
+    try:
+        os.link(tmp, path)
+    except FileExistsError:
+        raise
+    except OSError:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.close(fd)
+        os.replace(tmp, path)
+    else:
+        os.unlink(tmp)
 
 
 def probe_directory(directory: str) -> dict[str, Any]:

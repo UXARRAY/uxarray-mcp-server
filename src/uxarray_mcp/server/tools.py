@@ -1484,19 +1484,30 @@ def endpoint(
             )
         profile = config.endpoints.get(target or "")
         worker_up = out.get("worker", {}).get("status", "active") == "active"
-        if act == "validate" and worker_up and profile and profile.plot_output_dir:
-            probe = _run(
+        probe_dir = profile.plot_output_dir if act == "validate" and profile else None
+        if probe_dir and worker_up:
+            from uxarray_mcp.remote import executor
+
+            probe = executor.submit(
                 "probe_plot_dir",
-                {"directory": profile.plot_output_dir},
-                use_remote=True,
+                {"directory": probe_dir},
                 endpoint=target,
+                timeout_seconds=probe_timeout_seconds,
             )
             probe.pop("_remote", None)
+            if probe.get("status") == "running":
+                probe = {
+                    "directory": probe_dir,
+                    "writable": None,
+                    "message": "The writability probe did not finish within "
+                    f"{probe_timeout_seconds}s; re-run validate.",
+                    "operation_id": probe.get("operation_id"),
+                }
             out["plot_output_dir"] = probe
         out["passed"] = (
             worker_up
             and "error" not in out.get("path", {})
-            and out.get("plot_output_dir", {}).get("writable", True) is not False
+            and (not probe_dir or out["plot_output_dir"].get("writable") is True)
         )
     elif act == "check_yac":
         # Runs where `endpoint` says; with none given, checks this machine.
@@ -1573,6 +1584,9 @@ def get_operation(operation_id: str, wait_seconds: float = 0) -> dict[str, Any]:
     result = executor.redeem(operation_id, wait_seconds=wait_seconds)
     if result.get("status") == "running" or "operation" in result:
         return json_safe(result)
+    if "output_error" in result:
+        # A plot that outlived its call still refuses an unwritable destination.
+        _refuse_plot_output(result["output_error"], remote=True)
     return _emit(
         result, tool="get_operation", inputs=_inputs(operation_id=operation_id)
     )

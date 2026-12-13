@@ -29,7 +29,8 @@ TOOL_NAMES: tuple[str, ...] = (
 )
 
 #: Tools that change something on disk or in session state.
-_WRITES: frozenset[str] = frozenset({"export", "session", "endpoint"})
+#: ``plot`` writes when given output_path/output_dir or a plot_output_dir.
+_WRITES: frozenset[str] = frozenset({"export", "session", "endpoint", "plot"})
 #: Tools that may run for minutes.
 _SLOW: frozenset[str] = frozenset(
     {"compute", "vector_calc", "remap", "plot", "compare"}
@@ -140,7 +141,7 @@ def build_registry(name: str = "uxarray") -> ToolRegistry:
                 tool_name,
                 read_only_hint=tool_name not in _WRITES,
                 destructive_hint=False,
-                idempotent_hint=tool_name not in {"session", "export"},
+                idempotent_hint=tool_name not in {"session", "export", "plot"},
                 open_world_hint=tool_name == "endpoint",
             )
         # update_tool_metadata replaces the frozen Tool; trim the live one.
