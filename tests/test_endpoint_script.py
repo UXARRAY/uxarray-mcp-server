@@ -123,14 +123,27 @@ def _stub(bindir: Path, name: str, body: str) -> None:
     path.chmod(0o755)
 
 
+#: What endpoint.sh runs besides its own stubs; enough to reach `start`.
+_TOOLS = ("bash", "awk", "basename", "cat", "dirname", "env", "grep", "ls", "rm", "sed")
+
+
+def _path_without(bindir: Path, farm: Path, *hidden: str) -> str:
+    """A PATH holding the stubs and the tools endpoint.sh needs, and nothing else.
+
+    Filtering whole PATH directories would also drop bash and coreutils
+    wherever they share a directory with tmux (``/usr/bin`` on Ubuntu), so
+    link the needed executables one by one. ``hidden`` names stay absent.
+    """
+    farm.mkdir(exist_ok=True)
+    for name in _TOOLS:
+        found = shutil.which(name)
+        if found and name not in hidden and not (farm / name).exists():
+            (farm / name).symlink_to(found)
+    return os.pathsep.join([str(bindir), str(farm)])
+
+
 def _no_tmux_path(bindir: Path) -> str:
-    # Keep coreutils, drop any tmux the host has, put the stubs first.
-    keep = [
-        d
-        for d in os.environ["PATH"].split(os.pathsep)
-        if d and not (Path(d) / "tmux").exists()
-    ]
-    return os.pathsep.join([str(bindir), *keep])
+    return _path_without(bindir, bindir.parent / "farm_no_tmux", "tmux", "screen")
 
 
 @pytest.fixture
@@ -177,15 +190,15 @@ def test_start_under_screen_launches_when_absent(stubs):
 
 def test_start_without_tmux_or_screen_prints_nohup(stubs):
     home, venv, bindir, _ = stubs
-    path = os.pathsep.join(
-        d
-        for d in _no_tmux_path(bindir).split(os.pathsep)
-        if not (Path(d) / "screen").exists()
-    )
-    result = _run(home, venv, "start", PATH=path)
+    path = _path_without(bindir, bindir.parent / "farm_bare", "tmux", "screen")
+    result = _run(home, venv, "start", PATH=path, ENDPOINT_NAME="my ep", MODULES="a b")
     assert result.returncode == 1
-    assert "nohup bash -l" in result.stderr
-    assert "_do_start" in result.stderr
+    line = result.stderr.strip().splitlines()[-1].strip()
+    assert line.endswith("_do_start > ~/my ep-endpoint.log 2>&1 &")
+    # The prefixed settings survive, shell-quoted, so the line can be pasted.
+    assert f"VENV={venv} " in line
+    assert r"ENDPOINT_NAME=my\ ep " in line
+    assert r"MODULES=a\ b " in line
 
 
 def test_do_start_refuses_when_already_running(stubs):

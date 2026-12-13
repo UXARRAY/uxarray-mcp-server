@@ -470,9 +470,15 @@ _start() {
       echo "Attach with: screen -r $TMUX_SESSION"
       return 0
     fi
+    # Carry the settings _do_start reads, so the printed line works even when
+    # they were given as one-command prefixes (VENV=... endpoint.sh start).
+    local overrides="" v
+    for v in ENDPOINT_NAME CONDA_ENV VENV MODULES MODULE_PURGE; do
+      if [[ -n "${!v:-}" ]]; then overrides+="$v=$(printf '%q' "${!v}") "; fi
+    done
     echo "ERROR: neither tmux nor screen is available, and the endpoint would" >&2
     echo "  die with your ssh session. Start it in the foreground under nohup:" >&2
-    echo "  nohup bash -l $0 _do_start > ~/$ENDPOINT_NAME-endpoint.log 2>&1 &" >&2
+    echo "  ${overrides}nohup bash -l $(printf '%q' "$0") _do_start > ~/$ENDPOINT_NAME-endpoint.log 2>&1 &" >&2
     return 1
   fi
   if [[ -z "${TMUX:-}" ]]; then
