@@ -585,3 +585,100 @@ def test_data_for_a_different_file_grid_is_refused(
             data_path=str(data),
             variable_name="t",
         )
+
+
+def test_out_of_range_index_on_a_single_step_axis_is_refused(state_dir, tmp_path):
+    n = ux.Grid.from_healpix(zoom=1).n_face
+    data = tmp_path / "one.nc"
+    xr.Dataset({"tas": (("time", "n_face"), np.ones((1, n)))}).to_netcdf(data)
+    with pytest.raises(ValueError, match=r"time_index=7 .* 1 entries"):
+        t.compute(
+            statistic="zonal_mean",
+            grid_path="healpix:1",
+            data_path=str(data),
+            variable_name="tas",
+            time_index=7,
+        )
+
+
+def _one_endpoint_config(tmp_path, monkeypatch, default: bool):
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "hpc:\n  execution_mode: auto\n"
+        + ("  default_endpoint: lcrc\n" if default else "")
+        + "  endpoints:\n    lcrc:\n"
+        "      endpoint_id: '00000000-0000-0000-0000-000000000000'\n"
+        "      path_prefixes: [/lcrc/]\n"
+    )
+    monkeypatch.setenv("UXARRAY_MCP_CONFIG", str(config))
+    from uxarray_mcp.remote import executor
+
+    sent = []
+    monkeypatch.setattr(
+        executor,
+        "submit",
+        lambda op, kw, **k: sent.append(k.get("path")) or {"status": "running"},
+    )
+    return sent
+
+
+def test_sole_prefixed_endpoint_does_not_take_unclaimed_paths(
+    state_dir, tmp_path, monkeypatch
+):
+    sent = _one_endpoint_config(tmp_path, monkeypatch, default=False)
+    with pytest.raises(FileNotFoundError, match="/typo/grid.nc does not exist"):
+        t.compute(statistic="area", grid_path="/typo/grid.nc", sphere_radius=EARTH)
+    assert sent == []
+
+
+def test_healpix_grid_routes_by_the_cluster_data_path(state_dir, tmp_path, monkeypatch):
+    sent = _one_endpoint_config(tmp_path, monkeypatch, default=True)
+    t.compute(
+        statistic="zonal_mean",
+        grid_path="healpix:1",
+        data_path="/lcrc/data.nc",
+        variable_name="tas",
+    )
+    assert sent == ["/lcrc/data.nc"]
+
+
+@pytest.mark.parametrize("kind", ["mesh", "field"])
+def test_plot_checks_bounds_before_rendering(kind, state_dir):
+    blocks = t.plot(
+        kind=kind,
+        grid_path="healpix:1",
+        data_path="/nonexistent.nc",
+        variable_name="tas",
+        lon_bounds=[10],
+        lat_bounds=[0, 10],
+    )
+    assert "lon_bounds needs two values" in json.loads(blocks[0]["text"])["message"]
+
+
+def test_export_of_a_result_reports_an_unwritable_destination(
+    time_series_dataset, state_dir, tmp_path
+):
+    out = t.compute(
+        statistic="temporal_mean",
+        data_path=time_series_dataset,
+        variable_name="temperature",
+    )
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o500)
+    try:
+        with pytest.raises(ValueError, match="Cannot write"):
+            t.export(
+                output_path=str(locked / "sub" / "x.nc"),
+                result_handle=out["result_handle"],
+            )
+    finally:
+        locked.chmod(0o700)
+
+
+def test_edge_data_for_a_different_grid_is_refused(state_dir, tmp_path):
+    n_edge = ux.Grid.from_healpix(zoom=1).n_edge
+    data = tmp_path / "edges.nc"
+    xr.Dataset({"flux": (["n_edge"], np.ones(n_edge + 3))}).to_netcdf(data)
+    with pytest.raises(ValueError, match="different grid"):
+        t.inspect_dataset(grid_path="healpix:1", data_path=str(data))

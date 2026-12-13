@@ -38,6 +38,13 @@ def classify_dim(dim: Any) -> str:
     return "other"
 
 
+def check_bounds(lon_bounds: Any, lat_bounds: Any) -> None:
+    """Refuse a lon/lat bound that is not exactly ``[min, max]``."""
+    for name, bounds in (("lon_bounds", lon_bounds), ("lat_bounds", lat_bounds)):
+        if bounds is not None and len(bounds) != 2:
+            raise ValueError(f"{name} needs two values [min, max], got {list(bounds)}.")
+
+
 def face_slice_selection(
     sizes: Mapping[Any, int],
     *,
@@ -61,9 +68,6 @@ def face_slice_selection(
         if name in keep_set:
             continue
         size = int(size)
-        if size == 1:
-            selection[name] = 0
-            continue
         kind = classify_dim(name)
         index = {"time": time_index, "level": level_index}.get(kind, 0)
         if not -size <= index < size:
@@ -71,6 +75,9 @@ def face_slice_selection(
                 f"{kind}_index={index} is out of range for {name!r}, which has "
                 f"{size} entries (0..{size - 1})."
             )
+        if size == 1:
+            selection[name] = 0
+            continue
         selection[name] = index
         reduced[name] = {"kind": kind, "index": index, "size": size}
 

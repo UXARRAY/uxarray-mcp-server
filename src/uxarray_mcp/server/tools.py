@@ -10,11 +10,14 @@ the contract envelope. Docstrings are the tool descriptions clients see.
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
+from collections.abc import Iterator
 from typing import Any
 
 from uxarray_mcp.core import coverage as cov
+from uxarray_mcp.core.dims import check_bounds
 from uxarray_mcp.core.mesh import is_healpix_spec, is_remote_uri
 from uxarray_mcp.remote.config import load_config
 from uxarray_mcp.server import state
@@ -53,6 +56,17 @@ def _local_path(path: str | None) -> bool:
     )
 
 
+@contextlib.contextmanager
+def _write_errors(output_path: str) -> Iterator[None]:
+    """Turn an OS refusal to write the destination into a caller error."""
+    try:
+        yield
+    except OSError as exc:
+        if exc.errno is None:
+            raise
+        raise ValueError(f"Cannot write {output_path}: {exc.strerror}.") from exc
+
+
 def _run(
     op: str,
     kwargs: dict[str, Any],
@@ -69,18 +83,23 @@ def _run(
     paths += [p for p in (kwargs.get("data_paths") or []) if isinstance(p, str)]
     route_path = paths[0] if paths else None
     if not use_remote and not endpoint:
-        if all(_local_path(p) for p in paths):
+        missing = [p for p in paths if not _local_path(p)]
+        if not missing:
             return ops.call(op, **kwargs)
-        config = load_config()
-        profile = config.resolve_endpoint(path=route_path)
-        # A default endpoint that declares its own prefixes does not own this
-        # path either; falling back to it sent a mistyped local path to a
-        # cluster, which answered with an unrelated Globus failure.
-        guessed = getattr(config, "_last_route_was_guess", False)
-        if not profile or (guessed and profile.path_prefixes):
-            missing = [p for p in paths if not _local_path(p)]
+        # Route by the path that is not here (a healpix: grid spec with
+        # cluster data must follow the data).
+        route_path = missing[0]
+        profile = load_config().resolve_endpoint(path=route_path)
+        # An endpoint that declares prefixes owns only those paths. Falling
+        # back to it (as the default, or the only profile) sent a mistyped
+        # local path to a cluster, which answered with an unrelated Globus
+        # failure.
+        if not profile or (
+            profile.path_prefixes
+            and not any(route_path.startswith(p) for p in profile.path_prefixes)
+        ):
             raise FileNotFoundError(
-                f"{missing[0]} does not exist locally and no endpoint claims that "
+                f"{route_path} does not exist locally and no endpoint claims that "
                 "path prefix. Pass use_remote=True with endpoint=, or register one "
                 "with `uxarray-mcp endpoints add`."
             )
@@ -1029,6 +1048,7 @@ def _plot(
         raise ValueError(
             f"width and height must be positive pixels, got {width}x{height}."
         )
+    check_bounds(lon_bounds, lat_bounds)
     grid_path, data_path = _resolve(session_id, dataset_handle, grid_path, data_path)
     if result_handle:
         record = state.get_result(result_handle)
@@ -1228,11 +1248,12 @@ def export(
         obj: Any = xr.open_dataset(artifact)
         if variable_name:
             obj = obj[variable_name]
-        result = (
-            core_export.export_dataset(obj, output_path, format=format)
-            if hasattr(obj, "data_vars")
-            else core_export.export_dataarray(obj, output_path, format=format)
-        )
+        with _write_errors(output_path):
+            result = (
+                core_export.export_dataset(obj, output_path, format=format)
+                if hasattr(obj, "data_vars")
+                else core_export.export_dataarray(obj, output_path, format=format)
+            )
     else:
         from uxarray_mcp.core.fields import load_face_variable
 
@@ -1241,14 +1262,8 @@ def export(
             _need(data_path, "data_path"),
             _need(variable_name, "variable_name"),
         )
-        try:
+        with _write_errors(output_path):
             result = core_export.export_dataarray(uxda, output_path, format=format)
-        except PermissionError as exc:
-            raise ValueError(f"Cannot write {output_path}: {exc.strerror}.") from exc
-        except OSError as exc:
-            if isinstance(exc, FileNotFoundError) or exc.errno is None:
-                raise
-            raise ValueError(f"Cannot write {output_path}: {exc.strerror}.") from exc
     return _emit(
         result,
         tool="export",

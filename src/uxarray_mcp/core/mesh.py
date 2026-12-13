@@ -269,7 +269,7 @@ def attach_grid(dataset: Any, grid: Any) -> Any:
     counts that happen to be equal, a length match cannot distinguish them, and
     silently picking one would mislocate the data onto the wrong mesh elements.
     """
-    sizes = _element_counts(grid)
+    sizes = _element_counts(grid, with_edges=True)
     ambiguous = len(set(sizes.values())) != len(sizes)
 
     rename = {}
@@ -293,12 +293,9 @@ def attach_grid(dataset: Any, grid: Any) -> Any:
     return dataset
 
 
-def _element_counts(grid: Any) -> dict[str, int]:
-    # n_edge is derived on first access, which is slow on big meshes; only
-    # read it when the grid already has it.
-    names = ["n_face", "n_node"]
-    if "edge_node_connectivity" in getattr(grid, "_ds", {}):
-        names.append("n_edge")
+def _element_counts(grid: Any, with_edges: bool) -> dict[str, int]:
+    # n_edge is derived on first access, which is slow on big meshes.
+    names = ["n_face", "n_node"] + (["n_edge"] if with_edges else [])
     sizes = {name: getattr(grid, name, None) for name in names}
     return {k: int(v) for k, v in sizes.items() if v}
 
@@ -309,7 +306,7 @@ def check_element_counts(dataset: Any, grid: Any) -> None:
     Neither UXarray nor xarray checks this, and a zonal mean over 768 values
     on a 192-face grid comes back looking complete.
     """
-    counts = _element_counts(grid)
+    counts = _element_counts(grid, with_edges="n_edge" in dataset.sizes)
     for dim, length in dataset.sizes.items():
         expected = counts.get(str(dim))
         if expected is not None and int(length) != expected:
