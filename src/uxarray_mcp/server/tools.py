@@ -584,6 +584,13 @@ def vector_calc(
     if op != "gradient":
         ev = result.get("component_evidence") or {}
         u_ev, v_ev = ev.get("u") or {}, ev.get("v") or {}
+
+        def _names(e: dict[str, Any]) -> str:
+            return (
+                f"standard_name={e.get('standard_name')!r} "
+                f"long_name={e.get('long_name')!r}"
+            )
+
         checks.append(
             check(
                 "velocity_units",
@@ -597,9 +604,7 @@ def vector_calc(
             check(
                 "component_identity",
                 bool(ev.get("component_identity_supported")),
-                f"standard_name/long_name: {u_variable}="
-                f"{u_ev.get('standard_name') or u_ev.get('long_name')!r}, "
-                f"{v_variable}={v_ev.get('standard_name') or v_ev.get('long_name')!r}",
+                f"{u_variable}: {_names(u_ev)}; {v_variable}: {_names(v_ev)}",
                 f"{u_variable} needs 'eastward' or 'zonal' and {v_variable} needs "
                 "'northward' or 'meridional' in its standard_name or long_name "
                 "(e.g. eastward_wind / northward_wind).",

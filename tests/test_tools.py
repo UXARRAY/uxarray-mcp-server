@@ -196,7 +196,11 @@ def test_curl_refusal_names_the_attributes_it_read(state_dir, tmp_path):
     data = tmp_path / "uv.nc"
     xr.Dataset(
         {
-            "uas": ("n_face", np.ones(n), {"units": "m s-1"}),
+            "uas": (
+                "n_face",
+                np.ones(n),
+                {"units": "m s-1", "standard_name": "wind", "long_name": "eastward"},
+            ),
             "vas": ("n_face", np.ones(n), {"units": "m s-1"}),
         }
     ).to_netcdf(data)
@@ -210,7 +214,9 @@ def test_curl_refusal_names_the_attributes_it_read(state_dir, tmp_path):
     )
     failed = {c["id"]: c for c in out["refusal"]["failed_checks"]}
     assert set(failed) == {"component_identity"}
-    assert "uas=None" in failed["component_identity"]["detail"]
+    detail = failed["component_identity"]["detail"]
+    assert "standard_name='wind' long_name='eastward'" in detail
+    assert "vas: standard_name=None long_name=None" in detail
     assert "eastward" in failed["component_identity"]["repair"]
 
 
