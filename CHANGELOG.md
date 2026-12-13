@@ -6,6 +6,16 @@ built against; see `docs/release.md`. Versions through `0.3.1` were SemVer.
 
 ## Unreleased
 
+### Added
+- `plot` can save its PNG where it renders: `output_path`, or `output_dir` +
+  `output_name`, with `overwrite`. Remote calls default to the endpoint's new
+  `plot_output_dir`, so the worker writes on the cluster and the result reports
+  the path and, with `plot_output_url`, the URL. Writes are atomic, take
+  `plot_file_mode`, and an unwritable or existing destination is refused rather
+  than redirected. `keep_local_copy: false` skips the laptop copy, and
+  `return_image=False` drops the image block. `endpoint validate`/`doctor`
+  check that `plot_output_dir` is writable on the worker.
+
 ### Fixed
 - Without the `hpc` extra, `doctor` and every remote call reported
   `WORKER_MISSING_PACKAGE`, telling the user to fix the cluster worker when the

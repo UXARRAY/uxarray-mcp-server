@@ -106,6 +106,13 @@ class EndpointProfile:
     # spawned once the client asks for one. An empty mapping is a valid ask and
     # is enough when the endpoint's template declares no variables.
     user_endpoint_config: dict[str, Any] | None = None
+    # Where `plot` writes PNGs on this endpoint's filesystem (by the worker),
+    # the URL that directory is served at, the file mode to give them, and
+    # whether the laptop also keeps a copy in its artifact store.
+    plot_output_dir: str | None = None
+    plot_output_url: str | None = None
+    plot_file_mode: str | None = None
+    keep_local_copy: bool = True
 
 
 def normalize_execution_mode(execution_mode: str) -> str:
@@ -316,8 +323,25 @@ def _parse_endpoint_profiles(raw_endpoints: Any) -> dict[str, EndpointProfile]:
             user_endpoint_config=(
                 dict(raw_user_config) if isinstance(raw_user_config, dict) else None
             ),
+            plot_output_dir=_optional_str(raw_profile.get("plot_output_dir")),
+            plot_output_url=_optional_str(raw_profile.get("plot_output_url")),
+            plot_file_mode=_file_mode(raw_profile.get("plot_file_mode")),
+            keep_local_copy=raw_profile.get("keep_local_copy", True) is not False,
         )
     return profiles
+
+
+def _optional_str(value: Any) -> str | None:
+    return str(value) if value not in (None, "") else None
+
+
+def _file_mode(value: Any) -> str | None:
+    """Keep a mode as an octal string; YAML reads unquoted ``0644`` as int 420."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, int) and not isinstance(value, bool):
+        return f"{value:04o}"
+    return str(value)
 
 
 def load_config(config_path: Optional[Path] = None) -> HPCConfig:

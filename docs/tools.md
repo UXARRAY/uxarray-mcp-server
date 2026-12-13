@@ -143,6 +143,16 @@ Earth features behind a mesh (local only); `result_handle` plots a stored
 subset. `title`, `cmap`, `vmin`, `vmax`, `time_index`, `level_index`,
 `lat_spec`, `conservative` as expected.
 
+`output_path`, or `output_dir` + `output_name` (default `plot_<id>.png`), also
+writes the PNG on the machine that renders it: the worker when remote, this
+machine when local. A remote call with neither uses the endpoint's
+`plot_output_dir`. The write is atomic; an existing file is refused unless
+`overwrite=True`, and an unwritable directory is refused (`input_required`)
+rather than redirected. The written file appears in `_provenance.artifacts` as
+`{"type": "plot", "venue", "path", "url", "mode", "size"}`; `url` is set when
+the endpoint has `plot_output_url`. `return_image=False` drops the image
+block.
+
 ### `export`
 
 Write a stored result (`result_handle`) or a file's variable to
@@ -161,7 +171,7 @@ tools instead of repeating paths.
 `action`: `status` (manager state of every configured endpoint plus a
 worker probe of the named/default one: node, Python and uxarray versions,
 round-trip seconds) | `validate` (adds a header read of `path` on the
-worker; `passed`) | `probe_path` | `check_yac`. A scheduler-backed endpoint
+worker and a writability check of `plot_output_dir`; `passed`) | `probe_path` | `check_yac`. A scheduler-backed endpoint
 can take a minute to answer cold; `probe_timeout_seconds` (90) bounds it.
 
 ### `get_operation`
