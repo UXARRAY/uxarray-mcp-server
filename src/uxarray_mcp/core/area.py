@@ -4,6 +4,7 @@ UXarray integrates areas on the unit sphere and never applies the grid's
 radius; the radius is applied here and ``area_basis`` records which one.
 """
 
+import math
 from typing import Any
 
 from .coverage import compute_mesh_coverage
@@ -71,7 +72,12 @@ def resolve_sphere_radius(
     the same thing: either way the areas are steradians.
     """
     if sphere_radius is not None:
-        return float(sphere_radius), "argument"
+        radius = float(sphere_radius)
+        if not math.isfinite(radius) or radius <= 0:
+            raise ValueError(
+                f"sphere_radius must be a positive number of metres, got {sphere_radius}."
+            )
+        return radius, "argument"
     declared = getattr(grid, "sphere_radius", None)
     try:
         declared = float(declared) if declared is not None else None

@@ -269,8 +269,7 @@ def attach_grid(dataset: Any, grid: Any) -> Any:
     counts that happen to be equal, a length match cannot distinguish them, and
     silently picking one would mislocate the data onto the wrong mesh elements.
     """
-    sizes = {name: getattr(grid, name, None) for name in ("n_face", "n_node", "n_edge")}
-    sizes = {k: v for k, v in sizes.items() if v}
+    sizes = _element_counts(grid)
     ambiguous = len(set(sizes.values())) != len(sizes)
 
     rename = {}
@@ -290,7 +289,34 @@ def attach_grid(dataset: Any, grid: Any) -> Any:
 
     if rename:
         dataset = dataset.rename_dims(rename)
+    check_element_counts(dataset, grid)
     return dataset
+
+
+def _element_counts(grid: Any) -> dict[str, int]:
+    # n_edge is derived on first access, which is slow on big meshes; only
+    # read it when the grid already has it.
+    names = ["n_face", "n_node"]
+    if "edge_node_connectivity" in getattr(grid, "_ds", {}):
+        names.append("n_edge")
+    sizes = {name: getattr(grid, name, None) for name in names}
+    return {k: int(v) for k, v in sizes.items() if v}
+
+
+def check_element_counts(dataset: Any, grid: Any) -> None:
+    """Refuse data whose face/node/edge dimension is not the grid's length.
+
+    Neither UXarray nor xarray checks this, and a zonal mean over 768 values
+    on a 192-face grid comes back looking complete.
+    """
+    counts = _element_counts(grid)
+    for dim, length in dataset.sizes.items():
+        expected = counts.get(str(dim))
+        if expected is not None and int(length) != expected:
+            raise ValueError(
+                f"The data's {dim!r} has {length} elements but the grid has "
+                f"{expected}; this data was written for a different grid."
+            )
 
 
 def is_healpix_spec(file_path: Any) -> bool:
@@ -406,7 +432,9 @@ def load_dataset(grid_path: str, data_path: str) -> Any:
     ext = os.path.splitext(grid_path.lower())[1]
     if ext in [".shp", ".geojson"]:
         grid = ux.Grid.from_file(grid_path, backend="geopandas")
-        return ux.UxDataset(xr.open_dataset(data_path), uxgrid=grid)
+        ds = xr.open_dataset(data_path)
+        check_element_counts(ds, grid)
+        return ux.UxDataset(ds, uxgrid=grid)
 
     # If either side is remote, load the grid on its own and attach the data
     # as an already-opened xarray Dataset. ux.open_dataset(grid, data) takes
@@ -422,7 +450,7 @@ def load_dataset(grid_path: str, data_path: str) -> Any:
         return ux.UxDataset(attach_grid(ds, grid), uxgrid=grid)
 
     try:
-        return ux.open_dataset(grid_path, data_path)
+        uxds = ux.open_dataset(grid_path, data_path)
     except Exception as direct_error:  # noqa: BLE001
         # ux.open_dataset reads the grid itself and so never sees the
         # weights-file adapter in load_grid. Two local paths used to stop
@@ -435,3 +463,5 @@ def load_dataset(grid_path: str, data_path: str) -> Any:
         except Exception:  # noqa: BLE001
             raise direct_error from None
         return ux.UxDataset(attach_grid(xr.open_dataset(data_path), grid), uxgrid=grid)
+    check_element_counts(uxds, uxds.uxgrid)
+    return uxds

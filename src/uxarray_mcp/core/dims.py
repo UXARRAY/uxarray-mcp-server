@@ -66,6 +66,11 @@ def face_slice_selection(
             continue
         kind = classify_dim(name)
         index = {"time": time_index, "level": level_index}.get(kind, 0)
+        if not -size <= index < size:
+            raise ValueError(
+                f"{kind}_index={index} is out of range for {name!r}, which has "
+                f"{size} entries (0..{size - 1})."
+            )
         selection[name] = index
         reduced[name] = {"kind": kind, "index": index, "size": size}
 

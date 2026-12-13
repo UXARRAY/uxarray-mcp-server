@@ -467,3 +467,121 @@ def test_guide_names_tool_calls_and_missing_args(state_dir):
         t.guide(topic="vorticity", grid_path="g.nc", data_path="d.nc")
     with pytest.raises(ValueError, match="hpc_diagnose"):
         t.guide(topic="nonsense")
+
+
+# ----------------------------------------------------- bad input, wrong answers
+
+
+def test_data_for_a_different_grid_is_refused(healpix_files, state_dir):
+    _, data = healpix_files
+    with pytest.raises(ValueError, match="different grid"):
+        t.compute(
+            statistic="zonal_mean",
+            grid_path="healpix:0",
+            data_path=data,
+            variable_name="temperature",
+        )
+
+
+def test_out_of_range_time_index_names_the_range(state_dir, tmp_path):
+    n = ux.Grid.from_healpix(zoom=1).n_face
+    data = tmp_path / "t.nc"
+    xr.Dataset({"tas": (("time", "n_face"), np.ones((2, n)))}).to_netcdf(data)
+    with pytest.raises(ValueError, match=r"time_index=7 .* 2 entries"):
+        t.compute(
+            statistic="zonal_mean",
+            grid_path="healpix:1",
+            data_path=str(data),
+            variable_name="tas",
+            time_index=7,
+        )
+
+
+@pytest.mark.parametrize(
+    "shape,extra", [("circle", {"radius": 30.0}), ("nearest", {"k": 4})]
+)
+def test_subset_circle_and_nearest_run(shape, extra, state_dir):
+    out = t.subset(
+        shape=shape, grid_path="healpix:1", center_lon=0.0, center_lat=0.0, **extra
+    )
+    assert out["outcome"] == "complete"
+    assert out["subset_grid"]["n_face"] > 0
+
+
+def test_subset_bbox_needs_two_bounds(state_dir):
+    with pytest.raises(ValueError, match="lon_bounds needs two values"):
+        t.subset(
+            shape="bbox", grid_path="healpix:1", lon_bounds=[10], lat_bounds=[0, 10]
+        )
+
+
+def test_negative_sphere_radius_is_refused(state_dir):
+    with pytest.raises(ValueError, match="positive number of metres"):
+        t.compute(statistic="area", grid_path="healpix:1", sphere_radius=-1)
+
+
+def test_plot_rejects_non_positive_size(state_dir):
+    blocks = t.plot(kind="mesh", grid_path="healpix:1", width=-5)
+    assert (
+        "width and height must be positive" in json.loads(blocks[0]["text"])["message"]
+    )
+
+
+def test_export_rejects_unknown_format_before_loading(state_dir, tmp_path):
+    with pytest.raises(ValueError, match="'netcdf' or 'csv'"):
+        t.export(output_path=str(tmp_path / "x.xlsx"), format="xlsx")
+
+
+def test_missing_local_path_is_not_sent_to_the_default_endpoint(
+    state_dir, tmp_path, monkeypatch
+):
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "hpc:\n  execution_mode: auto\n  default_endpoint: lcrc\n  endpoints:\n"
+        "    lcrc:\n      endpoint_id: '00000000-0000-0000-0000-000000000000'\n"
+        "      path_prefixes: [/lcrc/]\n"
+    )
+    monkeypatch.setenv("UXARRAY_MCP_CONFIG", str(config))
+    from uxarray_mcp.remote import executor
+
+    def never(*a, **k):
+        raise AssertionError("submitted to an endpoint")
+
+    monkeypatch.setattr(executor, "submit", never)
+    with pytest.raises(FileNotFoundError, match="/typo/grid.nc does not exist"):
+        t.compute(statistic="area", grid_path="/typo/grid.nc", sphere_radius=EARTH)
+
+
+def test_prefixless_default_endpoint_still_takes_unclaimed_paths(
+    state_dir, tmp_path, monkeypatch
+):
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "hpc:\n  execution_mode: auto\n  default_endpoint: solo\n  endpoints:\n"
+        "    solo:\n      endpoint_id: '00000000-0000-0000-0000-000000000000'\n"
+    )
+    monkeypatch.setenv("UXARRAY_MCP_CONFIG", str(config))
+    from uxarray_mcp.remote import executor
+
+    sent = []
+    monkeypatch.setattr(
+        executor, "submit", lambda op, kw, **k: sent.append(op) or {"status": "running"}
+    )
+    t.compute(statistic="area", grid_path="/cluster/grid.nc", sphere_radius=EARTH)
+    assert sent == ["area"]
+
+
+def test_data_for_a_different_file_grid_is_refused(
+    structured_mesh_files, tmp_path, state_dir
+):
+    grid, _ = structured_mesh_files
+    n = ux.open_grid(grid).n_face
+    data = tmp_path / "wrong.nc"
+    xr.Dataset({"t": (["n_face"], np.ones(n * 2))}).to_netcdf(data)
+    with pytest.raises(ValueError, match="different grid"):
+        t.compute(
+            statistic="zonal_mean",
+            grid_path=grid,
+            data_path=str(data),
+            variable_name="t",
+        )

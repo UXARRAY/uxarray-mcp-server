@@ -81,7 +81,9 @@ worker's Python so you can compare.
 
 A tool whose path does not exist locally is sent to the endpoint whose
 `path_prefixes` claims it (section 4); `use_remote=True` plus `endpoint=`
-forces it. Results carry `_provenance.venue: "hpc:<name>"` and a
+forces it. A path no prefix claims is a `FileNotFoundError`, even with a
+`default_endpoint` set; only a default endpoint registered without any
+`path_prefixes` takes unclaimed paths. Results carry `_provenance.venue: "hpc:<name>"` and a
 `_provenance.remote` block with hostname, job id, worker versions and timing.
 
 Every remote call mints an `operation_id` before submitting. If the caller's

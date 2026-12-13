@@ -61,6 +61,9 @@ def _wants_raster(n_face: int, force_raster: bool) -> bool:
 def _crop(grid: Any, lon_bounds: Any, lat_bounds: Any) -> Any:
     if lon_bounds is None or lat_bounds is None:
         return grid
+    for name, bounds in (("lon_bounds", lon_bounds), ("lat_bounds", lat_bounds)):
+        if len(bounds) != 2:
+            raise ValueError(f"{name} needs two values [min, max], got {list(bounds)}.")
     return grid.subset.bounding_box(
         lon_bounds=list(lon_bounds), lat_bounds=list(lat_bounds)
     )

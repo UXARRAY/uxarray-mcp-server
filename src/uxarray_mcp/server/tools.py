@@ -72,7 +72,12 @@ def _run(
         if all(_local_path(p) for p in paths):
             return ops.call(op, **kwargs)
         config = load_config()
-        if not config.resolve_endpoint(path=route_path):
+        profile = config.resolve_endpoint(path=route_path)
+        # A default endpoint that declares its own prefixes does not own this
+        # path either; falling back to it sent a mistyped local path to a
+        # cluster, which answered with an unrelated Globus failure.
+        guessed = getattr(config, "_last_route_was_guess", False)
+        if not profile or (guessed and profile.path_prefixes):
             missing = [p for p in paths if not _local_path(p)]
             raise FileNotFoundError(
                 f"{missing[0]} does not exist locally and no endpoint claims that "
@@ -863,7 +868,7 @@ def subset(
         op = "subset_near_point"
         args = {
             **common,
-            "selection": "bounding_circle" if kind == "circle" else "nearest_neighbor",
+            "selection": kind,
             "center_lon": _need(center_lon, "center_lon"),
             "center_lat": _need(center_lat, "center_lat"),
             "radius": radius,
@@ -1020,6 +1025,10 @@ def _plot(
     session_id: str | None,
     dataset_handle: str | None,
 ) -> list[dict[str, Any]]:
+    if width < 1 or height < 1:
+        raise ValueError(
+            f"width and height must be positive pixels, got {width}x{height}."
+        )
     grid_path, data_path = _resolve(session_id, dataset_handle, grid_path, data_path)
     if result_handle:
         record = state.get_result(result_handle)
@@ -1206,6 +1215,8 @@ def export(
 
     from uxarray_mcp.core import export as core_export
 
+    if format.lower() not in ("netcdf", "csv"):
+        raise ValueError(f"Unsupported format {format!r}. Choose 'netcdf' or 'csv'.")
     grid_path, data_path = _resolve(session_id, dataset_handle, grid_path, data_path)
     if result_handle:
         record = state.get_result(result_handle)
@@ -1230,7 +1241,14 @@ def export(
             _need(data_path, "data_path"),
             _need(variable_name, "variable_name"),
         )
-        result = core_export.export_dataarray(uxda, output_path, format=format)
+        try:
+            result = core_export.export_dataarray(uxda, output_path, format=format)
+        except PermissionError as exc:
+            raise ValueError(f"Cannot write {output_path}: {exc.strerror}.") from exc
+        except OSError as exc:
+            if isinstance(exc, FileNotFoundError) or exc.errno is None:
+                raise
+            raise ValueError(f"Cannot write {output_path}: {exc.strerror}.") from exc
     return _emit(
         result,
         tool="export",
