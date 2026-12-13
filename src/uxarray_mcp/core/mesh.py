@@ -300,15 +300,20 @@ def _element_counts(grid: Any, with_edges: bool) -> dict[str, int]:
     return {k: int(v) for k, v in sizes.items() if v}
 
 
+# MPAS names that mean a UGRID element even when attach_grid left them alone.
+_ELEMENT_ALIASES = {"nCells": "n_face", "nVertices": "n_node", "nEdges": "n_edge"}
+
+
 def check_element_counts(dataset: Any, grid: Any) -> None:
     """Refuse data whose face/node/edge dimension is not the grid's length.
 
     Neither UXarray nor xarray checks this, and a zonal mean over 768 values
     on a 192-face grid comes back looking complete.
     """
-    counts = _element_counts(grid, with_edges="n_edge" in dataset.sizes)
+    dims = {str(d): _ELEMENT_ALIASES.get(str(d), str(d)) for d in dataset.sizes}
+    counts = _element_counts(grid, with_edges="n_edge" in dims.values())
     for dim, length in dataset.sizes.items():
-        expected = counts.get(str(dim))
+        expected = counts.get(dims[str(dim)])
         if expected is not None and int(length) != expected:
             raise ValueError(
                 f"The data's {dim!r} has {length} elements but the grid has "

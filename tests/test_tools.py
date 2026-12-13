@@ -682,3 +682,23 @@ def test_edge_data_for_a_different_grid_is_refused(state_dir, tmp_path):
     xr.Dataset({"flux": (["n_edge"], np.ones(n_edge + 3))}).to_netcdf(data)
     with pytest.raises(ValueError, match="different grid"):
         t.inspect_dataset(grid_path="healpix:1", data_path=str(data))
+
+
+def test_mpas_named_dim_for_a_different_grid_is_refused(state_dir, tmp_path):
+    n = ux.Grid.from_healpix(zoom=1).n_face
+    data = tmp_path / "mpas.nc"
+    xr.Dataset({"t": (["nCells"], np.ones(n * 4))}).to_netcdf(data)
+    with pytest.raises(ValueError, match="different grid"):
+        t.inspect_dataset(grid_path="healpix:1", data_path=str(data))
+
+
+def test_every_missing_path_must_be_claimed(state_dir, tmp_path, monkeypatch):
+    sent = _one_endpoint_config(tmp_path, monkeypatch, default=True)
+    with pytest.raises(FileNotFoundError, match="/typo/data.nc does not exist"):
+        t.compute(
+            statistic="zonal_mean",
+            grid_path="/lcrc/grid.nc",
+            data_path="/typo/data.nc",
+            variable_name="tas",
+        )
+    assert sent == []

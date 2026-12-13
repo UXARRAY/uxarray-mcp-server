@@ -90,16 +90,22 @@ def _run(
         # cluster data must follow the data).
         route_path = missing[0]
         profile = load_config().resolve_endpoint(path=route_path)
-        # An endpoint that declares prefixes owns only those paths. Falling
-        # back to it (as the default, or the only profile) sent a mistyped
-        # local path to a cluster, which answered with an unrelated Globus
-        # failure.
-        if not profile or (
-            profile.path_prefixes
-            and not any(route_path.startswith(p) for p in profile.path_prefixes)
-        ):
+        # An endpoint that declares prefixes owns only those paths, and every
+        # missing input must be one of them. Falling back to it (as the
+        # default, or the only profile) sent a mistyped local path to a
+        # cluster, which answered with an unrelated Globus failure.
+        unclaimed = [
+            p
+            for p in missing
+            if profile is None
+            or (
+                profile.path_prefixes
+                and not any(p.startswith(x) for x in profile.path_prefixes)
+            )
+        ]
+        if unclaimed:
             raise FileNotFoundError(
-                f"{route_path} does not exist locally and no endpoint claims that "
+                f"{unclaimed[0]} does not exist locally and no endpoint claims that "
                 "path prefix. Pass use_remote=True with endpoint=, or register one "
                 "with `uxarray-mcp endpoints add`."
             )
