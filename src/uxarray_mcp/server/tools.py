@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+from pathlib import Path
 from typing import Any
 
 from uxarray_mcp.core import coverage as cov
@@ -1172,26 +1173,13 @@ def _plot(
         from uxarray_mcp.core import ops
 
         result = ops.call(op, **args)
-    if result.get("status") == "running":
-        return [{"type": "text", "text": json.dumps(json_safe(result))}]
-    if "output_error" in result:
-        _refuse_plot_output(result["output_error"], remote=remote)
-    venue = f"hpc:{result['_remote']['endpoint']}" if result.get("_remote") else "local"
-    png: bytes | None = result.pop("png", None)
-    written = result.get("output")
-    artifacts: list[dict[str, Any]] = []
-    if written:
-        written["venue"] = venue
-        artifacts.append({"type": "plot", "kind": k, **written})
-    stored: dict[str, Any] = {}
-    if keep_local and png is not None:
-        stored = _store_png(png, k, plot_id)
-        if stored.get("uri"):
-            artifacts.append(stored)
-    meta = _emit(
-        result,
-        tool="plot",
-        inputs=_inputs(
+    delivery = {
+        "kind": k,
+        "plot_id": plot_id,
+        "keep_local": keep_local,
+        "return_image": return_image,
+        "remote": remote,
+        "inputs": _inputs(
             kind=k,
             grid_path=grid_path,
             data_path=data_path,
@@ -1206,6 +1194,48 @@ def _plot(
             output_name=output_name,
             overwrite=overwrite,
         ),
+    }
+    if result.get("status") == "running":
+        if result.get("operation_id"):
+            _plot_deliveries[result["operation_id"]] = delivery
+        return [{"type": "text", "text": json.dumps(json_safe(result))}]
+    return _finish_plot(result, delivery)
+
+
+#: How to deliver a remote plot that outlived its call, by operation_id.
+_plot_deliveries: dict[str, dict[str, Any]] = {}
+
+
+def _finish_plot(
+    result: dict[str, Any], delivery: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Refuse, store, annotate and package a finished plot result."""
+    k, plot_id = delivery["kind"], delivery["plot_id"]
+    keep_local, return_image = delivery["keep_local"], delivery["return_image"]
+    if "output_error" in result:
+        _refuse_plot_output(result["output_error"], remote=delivery["remote"])
+    venue = f"hpc:{result['_remote']['endpoint']}" if result.get("_remote") else "local"
+    png: bytes | None = result.pop("png", None)
+    written = result.get("output")
+    artifacts: list[dict[str, Any]] = []
+    if written:
+        written["venue"] = venue
+        artifacts.append({"type": "plot", "kind": k, **written})
+    stored: dict[str, Any] = {}
+    store_path = state._artifacts_dir() / f"{plot_id}.png"
+    if written and venue == "local" and _same_file(written.get("path"), store_path):
+        # output_dir is the artifact store itself: the atomic write already
+        # put the PNG there, so describe it instead of rewriting it in place.
+        stored = _store_png_entry(store_path, k, written.get("size") or 0)
+        artifacts[:] = [stored]
+    elif keep_local and png is not None:
+        stored = _store_png(png, k, plot_id)
+        if stored.get("uri"):
+            artifacts.append(stored)
+    meta = _emit(
+        result,
+        tool="plot",
+        inputs=delivery["inputs"],
         artifacts=artifacts or None,
     )
     if not keep_local:
@@ -1325,6 +1355,10 @@ def _store_png(png: bytes, kind: str, result_id: str | None = None) -> dict[str,
         path.write_bytes(png)
     except Exception as exc:
         return {"stored": False, "reason": f"{type(exc).__name__}: {exc}"}
+    return _store_png_entry(path, kind, len(png))
+
+
+def _store_png_entry(path: Path, kind: str, size: int) -> dict[str, Any]:
     return {
         "type": "plot",
         "kind": kind,
@@ -1332,8 +1366,15 @@ def _store_png(png: bytes, kind: str, result_id: str | None = None) -> dict[str,
         "uri": path.as_uri(),
         "name": path.name,
         "path": str(path),
-        "size": len(png),
+        "size": size,
     }
+
+
+def _same_file(a: str | None, b: Path) -> bool:
+    try:
+        return a is not None and os.path.samefile(a, b)
+    except OSError:
+        return False
 
 
 @guard
@@ -1573,7 +1614,9 @@ def guide(
 
 
 @guard
-def get_operation(operation_id: str, wait_seconds: float = 0) -> dict[str, Any]:
+def get_operation(
+    operation_id: str, wait_seconds: float = 0
+) -> dict[str, Any] | list[dict[str, Any]]:
     """Collect a remote operation that outlived its call, or read its record.
 
     A tool that returns status="running" names an operation_id; call this
@@ -1581,11 +1624,18 @@ def get_operation(operation_id: str, wait_seconds: float = 0) -> dict[str, Any]:
     """
     from uxarray_mcp.remote import executor
 
-    result = executor.redeem(operation_id, wait_seconds=wait_seconds)
+    try:
+        result = executor.redeem(operation_id, wait_seconds=wait_seconds)
+    except Exception:
+        _plot_deliveries.pop(operation_id, None)
+        raise
     if result.get("status") == "running" or "operation" in result:
         return json_safe(result)
+    delivery = _plot_deliveries.pop(operation_id, None)
+    if delivery is not None:
+        # A plot that outlived its call is delivered as if it had not.
+        return _finish_plot(result, delivery)
     if "output_error" in result:
-        # A plot that outlived its call still refuses an unwritable destination.
         _refuse_plot_output(result["output_error"], remote=True)
     return _emit(
         result, tool="get_operation", inputs=_inputs(operation_id=operation_id)

@@ -292,18 +292,49 @@ def test_name_taken_during_render_is_not_clobbered(tmp_path):
     assert [p.name for p in tmp_path.iterdir()] == ["race.png"]  # no temp left
 
 
-def test_no_clobber_falls_back_without_hard_links(tmp_path, monkeypatch):
+def test_no_clobber_refuses_without_hard_links(tmp_path, monkeypatch):
     def no_links(*_a: Any, **_k: Any) -> None:
         raise OSError(1, "Operation not permitted")
 
     monkeypatch.setattr(os, "link", no_links)
     target = str(tmp_path / "p.png")
-    info = plot_output.write_png(PNG_MAGIC, target, {"overwrite": False})
-    assert info["path"] == target
-    with open(target, "rb") as fh:
-        assert fh.read() == PNG_MAGIC
-    with pytest.raises(plot_output.PlotOutputError):
+    with pytest.raises(plot_output.PlotOutputError, match="hard links"):
         plot_output.write_png(PNG_MAGIC, target, {"overwrite": False})
+    assert list(tmp_path.iterdir()) == []  # no placeholder, no temp left
+    info = plot_output.write_png(PNG_MAGIC, target, {"overwrite": True})
+    assert info["path"] == target
+
+
+def test_default_mode_does_not_touch_the_process_umask(tmp_path, monkeypatch):
+    def forbidden(*_a: Any) -> int:
+        raise AssertionError("os.umask must not be called")
+
+    before = os.umask(0o022)
+    try:
+        monkeypatch.setattr(os, "umask", forbidden)
+        info = plot_output.write_png(PNG_MAGIC, str(tmp_path / "m.png"), {})
+    finally:
+        monkeypatch.undo()
+        os.umask(before)
+    assert info["mode"] == "0644"
+    assert stat.S_IMODE((tmp_path / "m.png").stat().st_mode) == 0o644
+
+
+def test_output_dir_equal_to_the_artifact_store_is_written_once(state_dir, monkeypatch):
+    store = state_dir / "artifacts"
+    store.mkdir(parents=True)
+    writes: list[str] = []
+    real = t._store_png
+    monkeypatch.setattr(
+        t, "_store_png", lambda *a, **k: writes.append("store") or real(*a, **k)
+    )
+    blocks = t.plot(kind="mesh", grid_path="healpix:1", output_dir=str(store))
+    meta = _meta(blocks)
+    [art] = meta["_provenance"]["artifacts"]
+    assert writes == []
+    assert art["uri"].startswith("file://") and os.path.exists(art["path"])
+    assert meta["image_path"] == art["path"]
+    assert _artifacts_on_disk(state_dir) == [os.path.basename(art["path"])]
 
 
 def test_plot_is_annotated_as_writing():
@@ -356,3 +387,59 @@ def test_validate_does_not_pass_on_an_unfinished_probe(remote_ep, monkeypatch):
     out = t.endpoint(action="validate", endpoint="ep", probe_timeout_seconds=1)
     assert out["plot_output_dir"]["writable"] is None
     assert out["passed"] is False
+
+
+class _SlowFuture(Future):
+    """Times out the caller once, then yields the finished worker result."""
+
+    def __init__(self, done: Future[Any]) -> None:
+        super().__init__()
+        self._done, self._first = done, True
+
+    def result(self, timeout: float | None = None) -> Any:
+        if self._first:
+            self._first = False
+            raise TimeoutError
+        return self._done.result(timeout)
+
+
+class _SlowExecutor(_InProcessExecutor):
+    def submit(self, fn: Any, op: str, kwargs: dict[str, Any]) -> Future[Any]:
+        return _SlowFuture(super().submit(fn, op, kwargs))
+
+
+def _timed_out_plot(remote_ep, monkeypatch, **plot_kwargs: Any):
+    _, pub = remote_ep()
+    monkeypatch.setattr(executor, "_executor_for", lambda _cfg: _SlowExecutor())
+    first = _meta(
+        t.plot(kind="mesh", grid_path="healpix:1", use_remote=True, **plot_kwargs)
+    )
+    assert first["status"] == "running"
+    return first["operation_id"], pub
+
+
+def test_redeemed_plot_is_delivered_like_a_finished_one(
+    remote_ep, monkeypatch, state_dir
+):
+    op_id, pub = _timed_out_plot(
+        remote_ep, monkeypatch, output_name="late.png", return_image=False
+    )
+    blocks = t.get_operation(op_id)
+    assert isinstance(blocks, list)
+    meta = _meta(blocks)
+    assert "png" not in meta and meta["image_delivery"] == "omitted"
+    remote_art, local_art = meta["_provenance"]["artifacts"]
+    assert remote_art["venue"] == "hpc:ep" and remote_art["path"] == str(
+        pub / "late.png"
+    )
+    assert local_art["venue"] == "local"
+    assert _artifacts_on_disk(state_dir) == [os.path.basename(local_art["path"])]
+
+
+def test_redeemed_plot_still_refuses_an_existing_destination(remote_ep, monkeypatch):
+    op_id, pub = _timed_out_plot(remote_ep, monkeypatch, output_name="taken.png")
+    assert isinstance(t.get_operation(op_id), list)  # first one is written
+    op2, _ = _timed_out_plot(remote_ep, monkeypatch, output_name="taken.png")
+    refused = t.get_operation(op2)
+    assert refused["outcome"] == "input_required"
+    assert op2 not in t._plot_deliveries

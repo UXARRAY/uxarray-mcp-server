@@ -11,7 +11,8 @@ destination that cannot be written raises :class:`PlotOutputError`.
 from __future__ import annotations
 
 import os
-import tempfile
+import secrets
+import stat
 from typing import Any
 from urllib.parse import quote
 
@@ -90,11 +91,20 @@ def parse_file_mode(value: Any) -> int | None:
     return mode
 
 
-def _default_mode() -> int:
-    # mkstemp creates 0600; a published plot should get what open() would give.
-    umask = os.umask(0)
-    os.umask(umask)
-    return 0o666 & ~umask
+def _create_temp(parent: str, name: str) -> tuple[int, str]:
+    """Open a fresh hidden file in ``parent`` with mode 0666 minus the umask.
+
+    ``mkstemp`` would create 0600, and reading the umask means setting it,
+    which races with other threads. Creating with 0666 lets the kernel apply
+    the process umask, so a published plot gets what ``open()`` would give.
+    """
+    for _ in range(100):
+        tmp = os.path.join(parent, f".{name}.{secrets.token_hex(6)}.tmp")
+        try:
+            return os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), tmp
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"no free temporary name in {parent}")
 
 
 def _host() -> str:
@@ -116,10 +126,9 @@ def _url_for(path: str, output: dict[str, Any]) -> str | None:
 def write_png(png: bytes, path: str, output: dict[str, Any]) -> dict[str, Any]:
     """Atomically write ``png`` to ``path`` and describe what was written."""
     mode = parse_file_mode(output.get("mode"))
-    mode = _default_mode() if mode is None else mode
     parent, name = os.path.split(path)
     try:
-        fd, tmp = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=parent)
+        fd, tmp = _create_temp(parent, name)
     except OSError as exc:
         raise PlotOutputError(
             f"Cannot write in {parent} on {_host()}: {exc.strerror or exc}. Fix "
@@ -128,7 +137,10 @@ def write_png(png: bytes, path: str, output: dict[str, Any]) -> dict[str, Any]:
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(png)
-        os.chmod(tmp, mode)
+        if mode is None:
+            mode = stat.S_IMODE(os.stat(tmp).st_mode)
+        else:
+            os.chmod(tmp, mode)
         if output.get("overwrite"):
             os.replace(tmp, path)
         else:
@@ -159,20 +171,21 @@ def _commit_no_clobber(tmp: str, path: str) -> None:
 
     The existence check in :func:`resolve_target` runs before rendering, so a
     second call aiming at the same name could otherwise replace the first
-    one's PNG. ``os.link`` refuses an existing target atomically. Filesystems
-    without hard links fall back to reserving the name with ``O_EXCL`` and
-    replacing that placeholder, which leaves an empty file visible briefly.
+    one's PNG. ``os.link`` refuses an existing target atomically. Without hard
+    links there is no atomic no-clobber move, so refuse rather than publish a
+    placeholder that could be left behind.
     """
     try:
         os.link(tmp, path)
     except FileExistsError:
         raise
-    except OSError:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        os.close(fd)
-        os.replace(tmp, path)
-    else:
-        os.unlink(tmp)
+    except OSError as exc:
+        raise PlotOutputError(
+            f"{os.path.dirname(path)} on {_host()} does not support hard links "
+            f"({exc.strerror or exc}), so {os.path.basename(path)} cannot be "
+            "created without risking a clobber. Pass overwrite=True."
+        ) from None
+    os.unlink(tmp)
 
 
 def probe_directory(directory: str) -> dict[str, Any]:
