@@ -583,20 +583,26 @@ def vector_calc(
     ]
     if op != "gradient":
         ev = result.get("component_evidence") or {}
+        u_ev, v_ev = ev.get("u") or {}, ev.get("v") or {}
         checks.append(
             check(
                 "velocity_units",
                 bool(ev.get("units_supported")),
-                "component units",
-                "Components need velocity-like units (m/s).",
+                f"units: {u_variable}={u_ev.get('units')!r}, "
+                f"{v_variable}={v_ev.get('units')!r}",
+                "Components need velocity-like units attributes (m s-1).",
             )
         )
         checks.append(
             check(
                 "component_identity",
                 bool(ev.get("component_identity_supported")),
-                "direction from standard_name/long_name",
-                "Name the eastward/northward components so u and v are identifiable.",
+                f"standard_name/long_name: {u_variable}="
+                f"{u_ev.get('standard_name') or u_ev.get('long_name')!r}, "
+                f"{v_variable}={v_ev.get('standard_name') or v_ev.get('long_name')!r}",
+                f"{u_variable} needs 'eastward' or 'zonal' and {v_variable} needs "
+                "'northward' or 'meridional' in its standard_name or long_name "
+                "(e.g. eastward_wind / northward_wind).",
             )
         )
     for w in status.get("warnings") or []:

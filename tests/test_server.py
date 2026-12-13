@@ -112,6 +112,44 @@ async def test_mcp_wire_refusal_is_a_result_not_an_error(state_dir):
         assert payload["outcome"] == "input_required"
 
 
+async def test_mcp_wire_caller_error_keeps_its_message(state_dir):
+    # toolregistry-server turns any exception into "Tool 'x' execution
+    # failed"; the model then cannot tell which argument to fix.
+    async with connect() as (session, _):
+        res = wire(
+            await session.call_tool(
+                "compute", {"statistic": "mean", "grid_path": "healpix:1"}
+            )
+        )
+        assert not res.get("isError")
+        payload = res.get("structuredContent") or json.loads(res["content"][0]["text"])
+        assert payload["status"] == "error"
+        assert payload["error_code"] == "ValueError"
+        assert "zonal_mean" in payload["message"]
+
+
+async def test_mcp_wire_missing_file_names_the_path(state_dir):
+    async with connect() as (session, _):
+        res = wire(
+            await session.call_tool(
+                "inspect_dataset", {"grid_path": "/nonexistent/grid.nc"}
+            )
+        )
+        payload = res.get("structuredContent") or json.loads(res["content"][0]["text"])
+        assert payload["error_code"] == "FileNotFoundError"
+        assert "/nonexistent/grid.nc" in payload["message"]
+
+
+def test_unexpected_errors_still_raise():
+    from uxarray_mcp.server.registry import _wire_safe
+
+    def boom():
+        raise RuntimeError("internal")
+
+    with pytest.raises(RuntimeError):
+        _wire_safe(boom)()
+
+
 async def test_mcp_wire_plot_returns_an_image(state_dir):
     async with connect() as (session, _):
         res = wire(

@@ -33,6 +33,13 @@ with an `error_code` (`ENDPOINT_OFFLINE`, `NO_WORKER`, `WORKER_LOST`,
 `FILE_NOT_FOUND_ON_WORKER`, `WORKER_MISSING_PACKAGE`, `REMOTE_FAILED`,
 `HPC_EXTRA_MISSING`).
 
+**Bad arguments** (an unknown `statistic`, a missing file, an operation UXarray
+does not support) return `status: "error"` with `error_code` set to the
+exception type (`ValueError`, `FileNotFoundError`, `NotImplementedError`) and a
+`message` naming the valid choices or the path. Any other exception still
+reaches the client as the generic `Tool '<name>' execution failed`, with the
+traceback kept in the server log.
+
 Paths may be local files, `healpix:<zoom>` (virtual HEALPix mesh, zoom ≤ 13),
 or remote URIs (`s3://`, `gs://`, `https://`, kerchunk references).
 Longitudes are −180..180.
