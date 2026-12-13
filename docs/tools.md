@@ -228,13 +228,16 @@ It has no authentication; do not bind it to a public interface.
 
 **Hints.** Every tool advertises MCP annotations (in OpenAPI as `x-read-only`,
 `x-idempotent`, `x-open-world`, `x-destructive`) so a client can auto-approve
-safe calls. No tool is destructive.
+safe calls. Only `plot` is marked destructive, because `overwrite=True` can
+replace an existing file.
 
-| Tools | read-only | idempotent | open-world |
-|---|---|---|---|
-| all others | yes | yes | no |
-| `export`, `session` (write files / state) | no | no | no |
-| `endpoint` (talks to Globus) | no | yes | yes |
+| Tools | read-only | idempotent | open-world | destructive |
+|---|---|---|---|---|
+| all others | yes | yes | no | no |
+| `export`, `session` (write files / state) | no | no | no | no |
+| `plot` (can write PNG files) | no | no | no | yes |
+| `get_operation` (finishes a redeemed plot) | no | yes | no | no |
+| `endpoint` (talks to Globus) | no | yes | yes | no |
 
 Internally the registry also tags tools `file_system`, `network` and `slow`
 (`compute`, `vector_calc`, `compare`, `remap`, `plot`); see

@@ -343,7 +343,8 @@ def test_plot_is_annotated_as_writing():
     meta = build_registry().get_tool("plot").metadata
     assert meta.read_only_hint is False
     assert meta.idempotent_hint is False
-    assert meta.destructive_hint is False
+    # overwrite=True can replace an existing file.
+    assert meta.destructive_hint is True
 
 
 def test_redeemed_plot_with_output_error_is_refused(monkeypatch):
@@ -475,5 +476,9 @@ def test_temp_file_is_private_while_written_when_a_mode_is_set(tmp_path, monkeyp
 def test_get_operation_is_annotated_as_writing():
     from uxarray_mcp.server.registry import build_registry
 
-    meta = build_registry().get_tool("get_operation").metadata
+    registry = build_registry()
+    meta = registry.get_tool("get_operation").metadata
     assert meta.read_only_hint is False
+    assert meta.destructive_hint is False
+    others = ("export", "session", "endpoint", "inspect_dataset", "compute")
+    assert not any(registry.get_tool(n).metadata.destructive_hint for n in others)
