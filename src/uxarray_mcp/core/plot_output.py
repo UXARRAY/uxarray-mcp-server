@@ -91,17 +91,19 @@ def parse_file_mode(value: Any) -> int | None:
     return mode
 
 
-def _create_temp(parent: str, name: str) -> tuple[int, str]:
-    """Open a fresh hidden file in ``parent`` with mode 0666 minus the umask.
+def _create_temp(parent: str, name: str, private: bool) -> tuple[int, str]:
+    """Open a fresh hidden file in ``parent``.
 
-    ``mkstemp`` would create 0600, and reading the umask means setting it,
-    which races with other threads. Creating with 0666 lets the kernel apply
-    the process umask, so a published plot gets what ``open()`` would give.
+    With ``private`` the file is 0600 until the caller applies its mode, so
+    the bytes are never readable by others while they are written. Otherwise
+    it is 0666 minus the umask, what ``open()`` would give; reading the umask
+    means setting it, which races with other threads.
     """
+    perms = 0o600 if private else 0o666
     for _ in range(100):
         tmp = os.path.join(parent, f".{name}.{secrets.token_hex(6)}.tmp")
         try:
-            return os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), tmp
+            return os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, perms), tmp
         except FileExistsError:
             continue
     raise FileExistsError(f"no free temporary name in {parent}")
@@ -128,7 +130,7 @@ def write_png(png: bytes, path: str, output: dict[str, Any]) -> dict[str, Any]:
     mode = parse_file_mode(output.get("mode"))
     parent, name = os.path.split(path)
     try:
-        fd, tmp = _create_temp(parent, name)
+        fd, tmp = _create_temp(parent, name, private=mode is not None)
     except OSError as exc:
         raise PlotOutputError(
             f"Cannot write in {parent} on {_host()}: {exc.strerror or exc}. Fix "

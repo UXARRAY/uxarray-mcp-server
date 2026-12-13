@@ -443,3 +443,37 @@ def test_redeemed_plot_still_refuses_an_existing_destination(remote_ep, monkeypa
     refused = t.get_operation(op2)
     assert refused["outcome"] == "input_required"
     assert op2 not in t._plot_deliveries
+
+
+def test_keep_local_copy_false_creates_no_local_store(remote_ep, state_dir):
+    remote_ep(keep_local_copy=False)
+    t.plot(kind="mesh", grid_path="healpix:1", use_remote=True)
+    assert not (state_dir / "artifacts").exists()
+
+
+def test_temp_file_is_private_while_written_when_a_mode_is_set(tmp_path, monkeypatch):
+    seen: list[int] = []
+    real_fdopen = os.fdopen
+
+    def spy(fd: int, *a: Any, **kw: Any) -> Any:
+        seen.append(stat.S_IMODE(os.fstat(fd).st_mode))
+        return real_fdopen(fd, *a, **kw)
+
+    monkeypatch.setattr(plot_output.os, "fdopen", spy)
+    before = os.umask(0o022)
+    try:
+        info = plot_output.write_png(
+            PNG_MAGIC, str(tmp_path / "p.png"), {"mode": "0640"}
+        )
+    finally:
+        os.umask(before)
+    assert seen == [0o600]
+    assert info["mode"] == "0640"
+    assert stat.S_IMODE((tmp_path / "p.png").stat().st_mode) == 0o640
+
+
+def test_get_operation_is_annotated_as_writing():
+    from uxarray_mcp.server.registry import build_registry
+
+    meta = build_registry().get_tool("get_operation").metadata
+    assert meta.read_only_hint is False

@@ -29,8 +29,11 @@ TOOL_NAMES: tuple[str, ...] = (
 )
 
 #: Tools that change something on disk or in session state.
-#: ``plot`` writes when given output_path/output_dir or a plot_output_dir.
-_WRITES: frozenset[str] = frozenset({"export", "session", "endpoint", "plot"})
+#: ``plot`` writes when given output_path/output_dir or a plot_output_dir;
+#: ``get_operation`` finishes a redeemed plot the same way.
+_WRITES: frozenset[str] = frozenset(
+    {"export", "session", "endpoint", "plot", "get_operation"}
+)
 #: Tools that may run for minutes.
 _SLOW: frozenset[str] = frozenset(
     {"compute", "vector_calc", "remap", "plot", "compare"}

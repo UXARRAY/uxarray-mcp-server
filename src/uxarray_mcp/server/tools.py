@@ -1222,7 +1222,8 @@ def _finish_plot(
         written["venue"] = venue
         artifacts.append({"type": "plot", "kind": k, **written})
     stored: dict[str, Any] = {}
-    store_path = state._artifacts_dir() / f"{plot_id}.png"
+    # Only a comparison: _store_png creates the directory when it is needed.
+    store_path = state._state_root() / "artifacts" / f"{plot_id}.png"
     if written and venue == "local" and _same_file(written.get("path"), store_path):
         # output_dir is the artifact store itself: the atomic write already
         # put the PNG there, so describe it instead of rewriting it in place.
