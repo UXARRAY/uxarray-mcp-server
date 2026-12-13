@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+from pathlib import Path
 from typing import Any
 
 from uxarray_mcp.core import coverage as cov
@@ -53,6 +54,27 @@ def _local_path(path: str | None) -> bool:
     )
 
 
+def _route(
+    kwargs: dict[str, Any], *, use_remote: bool, endpoint: str | None
+) -> tuple[bool, str | None]:
+    """Whether ``kwargs`` run remotely, and the path that picks the endpoint."""
+    paths = [v for k, v in kwargs.items() if k.endswith("path") and isinstance(v, str)]
+    paths += [p for p in (kwargs.get("data_paths") or []) if isinstance(p, str)]
+    route_path = paths[0] if paths else None
+    if not use_remote and not endpoint:
+        if all(_local_path(p) for p in paths):
+            return False, route_path
+        config = load_config()
+        if not config.resolve_endpoint(path=route_path):
+            missing = [p for p in paths if not _local_path(p)]
+            raise FileNotFoundError(
+                f"{missing[0]} does not exist locally and no endpoint claims that "
+                "path prefix. Pass use_remote=True with endpoint=, or register one "
+                "with `uxarray-mcp endpoints add`."
+            )
+    return True, route_path
+
+
 def _run(
     op: str,
     kwargs: dict[str, Any],
@@ -65,20 +87,9 @@ def _run(
     from uxarray_mcp.core import ops
     from uxarray_mcp.remote import executor
 
-    paths = [v for k, v in kwargs.items() if k.endswith("path") and isinstance(v, str)]
-    paths += [p for p in (kwargs.get("data_paths") or []) if isinstance(p, str)]
-    route_path = paths[0] if paths else None
-    if not use_remote and not endpoint:
-        if all(_local_path(p) for p in paths):
-            return ops.call(op, **kwargs)
-        config = load_config()
-        if not config.resolve_endpoint(path=route_path):
-            missing = [p for p in paths if not _local_path(p)]
-            raise FileNotFoundError(
-                f"{missing[0]} does not exist locally and no endpoint claims that "
-                "path prefix. Pass use_remote=True with endpoint=, or register one "
-                "with `uxarray-mcp endpoints add`."
-            )
+    remote, route_path = _route(kwargs, use_remote=use_remote, endpoint=endpoint)
+    if not remote:
+        return ops.call(op, **kwargs)
     return executor.submit(
         op, kwargs, endpoint=endpoint, path=route_path, session_id=session_id
     )
@@ -920,6 +931,11 @@ def plot(
     conservative: bool = False,
     coastlines: bool = False,
     force_raster: bool = False,
+    output_path: str | None = None,
+    output_dir: str | None = None,
+    output_name: str | None = None,
+    overwrite: bool = False,
+    return_image: bool = True,
     use_remote: bool = False,
     endpoint: str | None = None,
     session_id: str | None = None,
@@ -935,7 +951,11 @@ def plot(
     coastlines=True draws Natural Earth features behind a mesh (local
     only). result_handle plots a stored subset instead of a file. Returns an
     image (inline when small, otherwise a resource link to the stored PNG)
-    plus a JSON text block with render metadata.
+    plus a JSON text block with render metadata. output_path, or output_dir
+    + output_name, also saves the PNG where it renders (on the cluster when
+    remote; the endpoint's plot_output_dir is the default there); an
+    existing file is refused unless overwrite=True. return_image=False
+    omits the image block.
     """
     try:
         return _plot(
@@ -961,6 +981,11 @@ def plot(
             conservative=conservative,
             coastlines=coastlines,
             force_raster=force_raster,
+            output_path=output_path,
+            output_dir=output_dir,
+            output_name=output_name,
+            overwrite=overwrite,
+            return_image=return_image,
             use_remote=use_remote,
             endpoint=endpoint,
             session_id=session_id,
@@ -968,10 +993,13 @@ def plot(
         )
     except Exception as exc:
         from uxarray_mcp.remote.executor import RemoteError
+        from uxarray_mcp.server.contract import Refusal
 
         payload = (
             exc.to_dict()
             if isinstance(exc, RemoteError)
+            else json_safe(exc.payload)
+            if isinstance(exc, Refusal)
             else {
                 "status": "error",
                 "error_code": type(exc).__name__,
@@ -1004,6 +1032,11 @@ def _plot(
     conservative: bool,
     coastlines: bool,
     force_raster: bool,
+    output_path: str | None,
+    output_dir: str | None,
+    output_name: str | None,
+    overwrite: bool,
+    return_image: bool,
     use_remote: bool,
     endpoint: str | None,
     session_id: str | None,
@@ -1105,17 +1138,48 @@ def _plot(
         raise ValueError(
             "coastlines=True renders locally only; drop it or run without use_remote."
         )
-    result = _run(
-        op, args, use_remote=use_remote, endpoint=endpoint, session_id=session_id
+    plot_id = state._new_id("plot")
+    remote, route_path = _route(args, use_remote=use_remote, endpoint=endpoint)
+    profile = (
+        load_config().resolve_endpoint(endpoint=endpoint, path=route_path)
+        if remote
+        else None
     )
-    if result.get("status") == "running":
-        return [{"type": "text", "text": json.dumps(json_safe(result))}]
-    png: bytes = result.pop("png")
-    stored = _store_png(png, k)
-    meta = _emit(
-        result,
-        tool="plot",
-        inputs=_inputs(
+    keep_local = profile.keep_local_copy if profile else True
+    output = _plot_output_spec(
+        profile,
+        plot_id=plot_id,
+        output_path=output_path,
+        output_dir=output_dir,
+        output_name=output_name,
+        overwrite=overwrite,
+    )
+    if not return_image and not keep_local and output is None:
+        raise ValueError(
+            "return_image=False with keep_local_copy: false and no output_dir "
+            "would keep the plot nowhere. Pass output_dir or output_path."
+        )
+    if output is not None:
+        # The worker only needs to send the bytes back if something here uses them.
+        output["return_image"] = return_image or keep_local
+        args["output"] = output
+    if remote:
+        from uxarray_mcp.remote import executor
+
+        result = executor.submit(
+            op, args, endpoint=endpoint, path=route_path, session_id=session_id
+        )
+    else:
+        from uxarray_mcp.core import ops
+
+        result = ops.call(op, **args)
+    delivery = {
+        "kind": k,
+        "plot_id": plot_id,
+        "keep_local": keep_local,
+        "return_image": return_image,
+        "remote": remote,
+        "inputs": _inputs(
             kind=k,
             grid_path=grid_path,
             data_path=data_path,
@@ -1125,11 +1189,70 @@ def _plot(
             lat_bounds=lat_bounds,
             width=width,
             height=height,
+            output_path=output_path,
+            output_dir=output_dir,
+            output_name=output_name,
+            overwrite=overwrite,
         ),
-        artifacts=[stored] if stored.get("uri") else None,
+    }
+    if result.get("status") == "running":
+        if result.get("operation_id"):
+            _plot_deliveries[result["operation_id"]] = delivery
+        return [{"type": "text", "text": json.dumps(json_safe(result))}]
+    return _finish_plot(result, delivery)
+
+
+#: How to deliver a remote plot that outlived its call, by operation_id.
+_plot_deliveries: dict[str, dict[str, Any]] = {}
+
+
+def _finish_plot(
+    result: dict[str, Any], delivery: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Refuse, store, annotate and package a finished plot result."""
+    k, plot_id = delivery["kind"], delivery["plot_id"]
+    keep_local, return_image = delivery["keep_local"], delivery["return_image"]
+    if "output_error" in result:
+        _refuse_plot_output(result["output_error"], remote=delivery["remote"])
+    venue = f"hpc:{result['_remote']['endpoint']}" if result.get("_remote") else "local"
+    png: bytes | None = result.pop("png", None)
+    written = result.get("output")
+    artifacts: list[dict[str, Any]] = []
+    if written:
+        written["venue"] = venue
+        artifacts.append({"type": "plot", "kind": k, **written})
+    stored: dict[str, Any] = {}
+    # Only a comparison: _store_png creates the directory when it is needed.
+    store_path = state._state_root() / "artifacts" / f"{plot_id}.png"
+    if written and venue == "local" and _same_file(written.get("path"), store_path):
+        # output_dir is the artifact store itself: the atomic write already
+        # put the PNG there, so describe it instead of rewriting it in place.
+        stored = _store_png_entry(store_path, k, written.get("size") or 0)
+        artifacts[:] = [stored]
+    elif keep_local and png is not None:
+        stored = _store_png(png, k, plot_id)
+        if stored.get("uri"):
+            artifacts.append(stored)
+    meta = _emit(
+        result,
+        tool="plot",
+        inputs=delivery["inputs"],
+        artifacts=artifacts or None,
     )
-    meta["image_size_bytes"] = len(png)
+    if not keep_local:
+        meta["note"] = (
+            f"No copy kept on this machine (keep_local_copy: false for {venue})."
+        )
     blocks: list[dict[str, Any]] = []
+    if png is None or not return_image:
+        meta["image_delivery"] = "omitted"
+        if written:
+            meta["image_size_bytes"] = written.get("size")
+        if stored.get("path"):
+            meta["image_path"] = stored["path"]
+        blocks.append({"type": "text", "text": json.dumps(meta)})
+        return blocks
+    meta["image_size_bytes"] = len(png)
     if stored.get("uri") and len(png) >= INLINE_IMAGE_LIMIT_BYTES:
         blocks.append(
             {
@@ -1158,21 +1281,101 @@ def _plot(
     return blocks
 
 
-def _store_png(png: bytes, kind: str) -> dict[str, Any]:
+def _plot_output_spec(
+    profile: Any,
+    *,
+    plot_id: str,
+    output_path: str | None,
+    output_dir: str | None,
+    output_name: str | None,
+    overwrite: bool,
+) -> dict[str, Any] | None:
+    """Where the machine rendering the plot should also write it, or None.
+
+    A remote call defaults to the endpoint's ``plot_output_dir`` and gets its
+    URL and file mode; a local call writes only where the call says.
+    """
+    from uxarray_mcp.core.plot_output import parse_file_mode
+
+    if output_path and (output_dir or output_name):
+        raise ValueError("Pass output_path, or output_dir + output_name, not both.")
+    configured = profile.plot_output_dir if profile else None
+    directory = output_dir or configured
+    if not output_path and not directory:
+        if output_name:
+            raise ValueError(
+                "output_name needs output_dir (or a plot_output_dir configured "
+                "for the endpoint)."
+            )
+        return None
+    spec: dict[str, Any] = {"overwrite": bool(overwrite)}
+    if output_path:
+        spec["path"] = output_path
+    else:
+        spec["dir"] = directory
+        spec["name"] = output_name or f"{plot_id}.png"
+    if profile is not None:
+        parse_file_mode(profile.plot_file_mode)  # a bad mode fails before submitting
+        spec["mode"] = profile.plot_file_mode
+        if profile.plot_output_url and configured:
+            spec["url_base"] = profile.plot_output_url
+            spec["url_root"] = configured
+    return spec
+
+
+def _refuse_plot_output(message: str, *, remote: bool) -> None:
+    """Refuse a plot whose destination cannot be written; nothing is written elsewhere."""
+    from uxarray_mcp.server.contract import OUTCOME_INPUT_REQUIRED, Refusal
+
+    where = "the endpoint" if remote else "this machine"
+    failed = check(
+        "plot_output_writable",
+        False,
+        message,
+        f"Make the directory writable on {where}, pick another output_dir or "
+        "output_name, or pass overwrite=True for an existing file.",
+    )
+    raise Refusal(
+        {
+            "outcome": OUTCOME_INPUT_REQUIRED,
+            "operation": "plot",
+            "refusal": {
+                "summary": "plot refused: the output destination cannot be written.",
+                "failed_checks": [failed],
+                "repairs": [failed["repair"]],
+                "hint": "Nothing was written, here or on the endpoint.",
+            },
+        }
+    )
+
+
+def _store_png(png: bytes, kind: str, result_id: str | None = None) -> dict[str, Any]:
     try:
-        result_id = state._new_id("plot")
+        result_id = result_id or state._new_id("plot")
         path = state._artifacts_dir() / f"{result_id}.png"
         path.write_bytes(png)
     except Exception as exc:
         return {"stored": False, "reason": f"{type(exc).__name__}: {exc}"}
+    return _store_png_entry(path, kind, len(png))
+
+
+def _store_png_entry(path: Path, kind: str, size: int) -> dict[str, Any]:
     return {
         "type": "plot",
         "kind": kind,
+        "venue": "local",
         "uri": path.as_uri(),
         "name": path.name,
         "path": str(path),
-        "size": len(png),
+        "size": size,
     }
+
+
+def _same_file(a: str | None, b: Path) -> bool:
+    try:
+        return a is not None and os.path.samefile(a, b)
+    except OSError:
+        return False
 
 
 @guard
@@ -1290,7 +1493,8 @@ def endpoint(
     offline) and, for the named one, runs a worker probe reporting node,
     Python/uxarray versions and round-trip seconds (a scheduler-backed
     endpoint can take a minute to answer cold). validate adds a header read
-    of `path` on the worker. probe_path reads a file's header remotely.
+    of `path` on the worker and checks plot_output_dir is writable there.
+    probe_path reads a file's header remotely.
     check_yac runs a conservative remap on the named endpoint (or locally
     when none is given) and reports whether YAC works there.
     """
@@ -1320,9 +1524,33 @@ def endpoint(
             out["path"] = _run(
                 "header_facts", {"path": path}, use_remote=True, endpoint=target
             )
-        out["passed"] = out.get("worker", {}).get(
-            "status", "active"
-        ) == "active" and "error" not in out.get("path", {})
+        profile = config.endpoints.get(target or "")
+        worker_up = out.get("worker", {}).get("status", "active") == "active"
+        probe_dir = profile.plot_output_dir if act == "validate" and profile else None
+        if probe_dir and worker_up:
+            from uxarray_mcp.remote import executor
+
+            probe = executor.submit(
+                "probe_plot_dir",
+                {"directory": probe_dir},
+                endpoint=target,
+                timeout_seconds=probe_timeout_seconds,
+            )
+            probe.pop("_remote", None)
+            if probe.get("status") == "running":
+                probe = {
+                    "directory": probe_dir,
+                    "writable": None,
+                    "message": "The writability probe did not finish within "
+                    f"{probe_timeout_seconds}s; re-run validate.",
+                    "operation_id": probe.get("operation_id"),
+                }
+            out["plot_output_dir"] = probe
+        out["passed"] = (
+            worker_up
+            and "error" not in out.get("path", {})
+            and (not probe_dir or out["plot_output_dir"].get("writable") is True)
+        )
     elif act == "check_yac":
         # Runs where `endpoint` says; with none given, checks this machine.
         smoke = _run("yac_smoke", {}, use_remote=bool(endpoint), endpoint=endpoint)
@@ -1387,7 +1615,9 @@ def guide(
 
 
 @guard
-def get_operation(operation_id: str, wait_seconds: float = 0) -> dict[str, Any]:
+def get_operation(
+    operation_id: str, wait_seconds: float = 0
+) -> dict[str, Any] | list[dict[str, Any]]:
     """Collect a remote operation that outlived its call, or read its record.
 
     A tool that returns status="running" names an operation_id; call this
@@ -1395,9 +1625,19 @@ def get_operation(operation_id: str, wait_seconds: float = 0) -> dict[str, Any]:
     """
     from uxarray_mcp.remote import executor
 
-    result = executor.redeem(operation_id, wait_seconds=wait_seconds)
+    try:
+        result = executor.redeem(operation_id, wait_seconds=wait_seconds)
+    except Exception:
+        _plot_deliveries.pop(operation_id, None)
+        raise
     if result.get("status") == "running" or "operation" in result:
         return json_safe(result)
+    delivery = _plot_deliveries.pop(operation_id, None)
+    if delivery is not None:
+        # A plot that outlived its call is delivered as if it had not.
+        return _finish_plot(result, delivery)
+    if "output_error" in result:
+        _refuse_plot_output(result["output_error"], remote=True)
     return _emit(
         result, tool="get_operation", inputs=_inputs(operation_id=operation_id)
     )

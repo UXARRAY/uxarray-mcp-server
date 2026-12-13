@@ -43,6 +43,18 @@ hpc:
       path_prefixes:
         - "/lcrc/"
         - "/home/<user>/"
+      # Optional: remote `plot` calls also write their PNG here, on the
+      # cluster, as plot_<id>.png (or the call's output_name). An unwritable
+      # directory refuses the plot; nothing is written anywhere else.
+      plot_output_dir: "/lcrc/group/e3sm/public_html/<user>/plots"
+      # Optional: the URL plot_output_dir is served at; results echo
+      # <url>/<file name> next to the cluster path.
+      plot_output_url: "https://web.lcrc.anl.gov/public/e3sm/<user>/plots"
+      # Optional: file mode for written plots (quote it). Default: the umask.
+      plot_file_mode: "0644"
+      # Optional: false skips the copy in this machine's artifact store; the
+      # image is still returned inline. Default true.
+      keep_local_copy: true
       # Optional: where this endpoint's files live, in Globus Transfer's terms.
       # Omit the block entirely and the endpoint runs code but moves no files --
       # the transfer tools are not registered at all. A Compute endpoint UUID

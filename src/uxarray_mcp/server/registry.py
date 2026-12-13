@@ -29,7 +29,14 @@ TOOL_NAMES: tuple[str, ...] = (
 )
 
 #: Tools that change something on disk or in session state.
-_WRITES: frozenset[str] = frozenset({"export", "session", "endpoint"})
+#: ``plot`` writes when given output_path/output_dir or a plot_output_dir;
+#: ``get_operation`` finishes a redeemed plot the same way.
+_WRITES: frozenset[str] = frozenset(
+    {"export", "session", "endpoint", "plot", "get_operation"}
+)
+#: Tools that can replace existing files: ``plot(overwrite=True)``. A redeemed
+#: plot only finishes a write its ``plot`` call already declared.
+_DESTRUCTIVE: frozenset[str] = frozenset({"plot"})
 #: Tools that may run for minutes.
 _SLOW: frozenset[str] = frozenset(
     {"compute", "vector_calc", "remap", "plot", "compare"}
@@ -139,8 +146,8 @@ def build_registry(name: str = "uxarray") -> ToolRegistry:
             registry.update_tool_metadata(
                 tool_name,
                 read_only_hint=tool_name not in _WRITES,
-                destructive_hint=False,
-                idempotent_hint=tool_name not in {"session", "export"},
+                destructive_hint=tool_name in _DESTRUCTIVE,
+                idempotent_hint=tool_name not in {"session", "export", "plot"},
                 open_world_hint=tool_name == "endpoint",
             )
         # update_tool_metadata replaces the frozen Tool; trim the live one.

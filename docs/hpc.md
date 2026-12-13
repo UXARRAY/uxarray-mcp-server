@@ -208,6 +208,15 @@ hpc:
       timeout_seconds: 1800    # optional; the default
 ```
 
+To publish plots straight from the cluster, add `plot_output_dir` (and
+optionally `plot_output_url`, `plot_file_mode`, `keep_local_copy`) to the
+profile; see `config.yaml.example`. A remote `plot` then has the worker write
+`plot_<id>.png` there (atomically, never replacing an existing file unless
+`overwrite=True`) and reports its `path` and `url` under
+`_provenance.artifacts` with `venue: "hpc:<name>"`. A directory the worker
+cannot write refuses the plot instead of saving it elsewhere; `doctor` checks
+it. `keep_local_copy: false` stops the laptop also storing a copy.
+
 The UUID is not a secret but do not post it publicly; the file is in `.gitignore`.
 
 ## 5. Keeping the worker current

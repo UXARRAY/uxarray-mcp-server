@@ -11,7 +11,16 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from uxarray_mcp.core import catalog, compare, facts, inspect, remap, subset, temporal
+from uxarray_mcp.core import (
+    catalog,
+    compare,
+    facts,
+    inspect,
+    plot_output,
+    remap,
+    subset,
+    temporal,
+)
 from uxarray_mcp.core import vector_calc as vc
 from uxarray_mcp.core.fields import load_face_variable
 from uxarray_mcp.core.mesh import load_dataset, load_grid
@@ -21,6 +30,38 @@ from uxarray_mcp.core.plotting import (
     render_variable,
     render_zonal_mean,
 )
+
+
+def _with_output(fn: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+    """Let a plot op also write its PNG to ``output`` on the machine running it.
+
+    The destination is checked before rendering. A destination that cannot be
+    written comes back as ``output_error`` rather than an exception, so the
+    caller can refuse with the reason instead of a parsed worker traceback.
+    ``output["return_image"] = False`` drops the PNG bytes from the reply.
+    """
+
+    def wrapped(
+        *, output: dict[str, Any] | None = None, **kwargs: Any
+    ) -> dict[str, Any]:
+        if not output:
+            return fn(**kwargs)
+        try:
+            target = plot_output.resolve_target(output)
+        except plot_output.PlotOutputError as exc:
+            return {"output_error": str(exc)}
+        result = fn(**kwargs)
+        try:
+            result["output"] = plot_output.write_png(result["png"], target, output)
+        except plot_output.PlotOutputError as exc:
+            return {"output_error": str(exc)}
+        if output.get("return_image") is False:
+            result.pop("png")
+        return result
+
+    wrapped.__name__ = fn.__name__
+    wrapped.__doc__ = fn.__doc__
+    return wrapped
 
 
 def _plot_mesh(
@@ -280,10 +321,11 @@ OPS: dict[str, Callable[..., dict[str, Any]]] = {
     "subset_near_point": subset.subset_near_point,
     "regrid_elements": subset.regrid_elements,
     # plots
-    "plot_mesh": _plot_mesh,
-    "plot_field": _plot_field,
-    "plot_profile": _plot_profile,
-    "plot_temporal_mean": _plot_temporal_mean,
+    "plot_mesh": _with_output(_plot_mesh),
+    "plot_field": _with_output(_plot_field),
+    "plot_profile": _with_output(_plot_profile),
+    "plot_temporal_mean": _with_output(_plot_temporal_mean),
+    "probe_plot_dir": plot_output.probe_directory,
 }
 
 
