@@ -294,6 +294,17 @@ _configure() {
     globus-compute-endpoint configure "$ENDPOINT_NAME"
   fi
 
+  local init
+  init="$(_worker_init)"
+  # The raw block below cannot carry its own terminator: a literal endraw tag
+  # would close it early and the endpoint would fail to render the template.
+  # Refuse before writing anything rather than emit a broken profile.
+  if grep -Eq '\{%-?[[:space:]]*endraw' <<<"$init"; then
+    echo "ERROR: MODULES or WORKER_INIT_EXTRA contains a Jinja endraw tag, which" >&2
+    echo "  user_config_template.yaml.j2 cannot carry. Remove it and re-run." >&2
+    return 1
+  fi
+
   # globus-compute-endpoint 4.x splits the config: config.yaml holds only the
   # endpoint's own settings and refuses to start if it contains `engine`; the
   # engine and everything per-worker goes in user_config_template.yaml.j2,
@@ -319,7 +330,7 @@ _configure() {
     # WORKER_INIT_EXTRA reaches the shell verbatim instead of being rendered.
     # The tags sit inside the first and last lines so the block scalar's
     # indentation is unchanged after rendering.
-    _worker_init | sed -e 's/^/      /' -e '1s/^      /      {% raw %}/' -e '$s/$/{% endraw %}/'
+    sed -e 's/^/      /' -e '1s/^      /      {% raw %}/' -e '$s/$/{% endraw %}/' <<<"$init"
   } > "$ep_dir/user_config_template.yaml.j2"
 
   local f
@@ -390,9 +401,12 @@ _check() {
     # The pre-4.x layout. globus-compute-endpoint 4.x refuses to start on it.
     _check_line TODO "$ep_rel/config.yaml has an engine block (old layout) -- re-run: $(basename "$0") configure"
     missing=1
+  elif [[ ! -f "$ep_dir/config.yaml" ]]; then
+    _check_line TODO "no $ep_rel/config.yaml -- run: $(basename "$0") configure"
+    missing=1
   elif [[ -f "$ep_dir/user_config_template.yaml.j2" ]] \
       && grep -q '^engine:' "$ep_dir/user_config_template.yaml.j2"; then
-    _check_line "ok " "config -- $ep_rel/user_config_template.yaml.j2"
+    _check_line "ok " "config -- $ep_rel/config.yaml + user_config_template.yaml.j2"
   else
     _check_line TODO "no engine in $ep_rel/user_config_template.yaml.j2 -- run: $(basename "$0") configure"
     missing=1
@@ -424,7 +438,11 @@ _do_start() {
   # `globus-compute-endpoint start` against a profile that is already Running
   # takes the live endpoint down rather than no-opping, and reports success
   # while doing it. Refuse, and name the verb that works.
-  if globus-compute-endpoint list 2>/dev/null | grep -q "Running.*$ENDPOINT_NAME"; then
+  # Captured, not piped: under pipefail an early `grep -q` exit can SIGPIPE
+  # the list and turn a match into a miss.
+  local listing
+  listing="$(globus-compute-endpoint list 2>/dev/null || true)"
+  if grep -q "Running.*$ENDPOINT_NAME" <<<"$listing"; then
     echo "ERROR: '$ENDPOINT_NAME' is already Running -- starting again would stop it." >&2
     echo "  Use: $(basename "$0") restart" >&2
     return 1
@@ -438,7 +456,11 @@ _start() {
   if ! command -v tmux &>/dev/null; then
     if command -v screen &>/dev/null; then
       # tmux -A reattaches; screen -dmS would start a second endpoint instead.
-      if screen -ls 2>/dev/null | grep -q "[0-9]\.${TMUX_SESSION}[[:space:]]"; then
+      # `screen -ls` exits non-zero even when sessions exist, so capture its
+      # output rather than piping it (pipefail would hide the match).
+      local sessions
+      sessions="$(screen -ls 2>/dev/null || true)"
+      if grep -q "[0-9]\.${TMUX_SESSION}[[:space:]]" <<<"$sessions"; then
         echo "screen session '$TMUX_SESSION' already exists; attach with: screen -r $TMUX_SESSION"
         return 0
       fi
