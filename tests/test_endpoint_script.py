@@ -194,7 +194,7 @@ def test_start_without_tmux_or_screen_prints_nohup(stubs):
     result = _run(home, venv, "start", PATH=path, ENDPOINT_NAME="my ep", MODULES="a b")
     assert result.returncode == 1
     line = result.stderr.strip().splitlines()[-1].strip()
-    assert line.endswith("_do_start > ~/my ep-endpoint.log 2>&1 &")
+    assert line.endswith(r"_do_start > ~/my\ ep-endpoint.log 2>&1 &")
     # The prefixed settings survive, shell-quoted, so the line can be pasted.
     assert f"VENV={venv} " in line
     assert r"ENDPOINT_NAME=my\ ep " in line
@@ -215,3 +215,20 @@ def test_do_start_refuses_when_already_running(stubs):
     assert result.returncode == 1
     assert "already Running" in result.stderr
     assert "gce start" not in calls.read_text()
+
+
+def test_do_start_ignores_a_running_endpoint_with_a_longer_name(stubs):
+    home, venv, bindir, calls = stubs
+    _stub(
+        bindir,
+        "globus-compute-endpoint",
+        f'echo "gce $*" >> "{calls}"\n'
+        'if [[ "$1" == list ]]; then\n'
+        '  printf "+------+---------+--------------+\\n"\n'
+        '  printf "| uuid | Running | uxarray-test |\\n"\n'
+        '  printf "| uuid | Stopped | uxarray      |\\n"\n'
+        "fi\n",
+    )
+    result = _run(home, venv, "_do_start", PATH=_no_tmux_path(bindir))
+    assert result.returncode == 0, result.stderr
+    assert "gce start uxarray" in calls.read_text()

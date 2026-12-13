@@ -442,7 +442,11 @@ _do_start() {
   # the list and turn a match into a miss.
   local listing
   listing="$(globus-compute-endpoint list 2>/dev/null || true)"
-  if grep -q "Running.*$ENDPOINT_NAME" <<<"$listing"; then
+  # Compare whole table cells, so a running "uxarray-test" is not "uxarray".
+  if awk -F'|' -v name="$ENDPOINT_NAME" '
+      { for (i = 1; i <= NF; i++) gsub(/^[ \t]+|[ \t]+$/, "", $i) }
+      $3 == "Running" && $4 == name { found = 1 }
+      END { exit !found }' <<<"$listing"; then
     echo "ERROR: '$ENDPOINT_NAME' is already Running -- starting again would stop it." >&2
     echo "  Use: $(basename "$0") restart" >&2
     return 1
@@ -478,7 +482,7 @@ _start() {
     done
     echo "ERROR: neither tmux nor screen is available, and the endpoint would" >&2
     echo "  die with your ssh session. Start it in the foreground under nohup:" >&2
-    echo "  ${overrides}nohup bash -l $(printf '%q' "$0") _do_start > ~/$ENDPOINT_NAME-endpoint.log 2>&1 &" >&2
+    echo "  ${overrides}nohup bash -l $(printf '%q' "$0") _do_start > ~/$(printf '%q' "$ENDPOINT_NAME-endpoint.log") 2>&1 &" >&2
     return 1
   fi
   if [[ -z "${TMUX:-}" ]]; then
