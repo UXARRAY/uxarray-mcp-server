@@ -51,6 +51,7 @@ WORKER_INIT_EXTRA="${WORKER_INIT_EXTRA:-}"
 # Some facilities firewall AMQP's default 5671. Set AMQP_PORT=443 there.
 AMQP_PORT="${AMQP_PORT:-}"
 
+# Session name for `start`; used for tmux, or for screen where tmux is absent.
 TMUX_SESSION="${TMUX_SESSION:-uxarray-endpoint}"
 
 usage() {
@@ -59,7 +60,10 @@ Usage (run on an HPC login node):
   endpoint.sh install      Create the worker environment and install into it
   endpoint.sh check        Report what is ready and what is missing; change nothing
   endpoint.sh configure    Write the endpoint config (once per install)
-  endpoint.sh start        Start the endpoint inside tmux
+  endpoint.sh start        Start the endpoint inside tmux (or screen if no tmux)
+  endpoint.sh _do_start    Start in the foreground, no session manager; for
+                           sites with neither tmux nor screen, run it under
+                           nohup (see `start` for the exact line)
   endpoint.sh restart      Stop a running endpoint, then start it again
   endpoint.sh status       Show the endpoint list
   endpoint.sh uuid         Print this endpoint's UUID for `uxarray-mcp endpoints add`
@@ -80,7 +84,7 @@ Environment overrides:
   MAX_WORKERS_PER_NODE  Workers per node (default: 1)
   WORKER_INIT_EXTRA     Extra worker_init lines, appended verbatim
   AMQP_PORT             Set to 443 where the site firewalls 5671
-  TMUX_SESSION          tmux session name (default: uxarray-endpoint)
+  TMUX_SESSION          tmux/screen session name (default: uxarray-endpoint)
 
 Python version: Globus Compute tolerates patch skew (3.12.4 vs 3.12.10) but
 not minor skew (3.12 vs 3.13). uxarray-mcp pins 3.12, so build the worker on
@@ -182,7 +186,9 @@ _install() {
   # hvplot and geopandas into extras; without them the worker imports
   # uxarray happily and then fails mid-render on the first coastline or
   # HEALPix grid. pyproject.toml floors the same spec.
-  python -m pip install "uxarray[geo,viz]" netCDF4 h5netcdf globus-compute-endpoint
+  # 4.x moved the engine block out of config.yaml into
+  # user_config_template.yaml.j2, which is the layout `configure` writes.
+  python -m pip install "uxarray[geo,viz]" netCDF4 h5netcdf "globus-compute-endpoint>=4.9.0"
   # The worker imports uxarray_mcp.core. --no-deps keeps the server's
   # mcp/toolregistry/pydantic tree off the worker, where it conflicts with
   # globus-compute-endpoint.
@@ -203,6 +209,9 @@ _worker_init() {
   # node's site-packages shadow the worker's and the import errors that
   # follow name packages nobody asked for.
   echo "unset PYTHONPATH"
+  # A worker inside a batch allocation inherits the job's PMI variables, and
+  # a stale PMI_FD makes MPI_Init abort when anything MPI-linked (YAC) loads.
+  echo "unset PMI_FD PMI_RANK PMI_SIZE"
   if [[ -n "$MODULES" ]]; then
     [[ "$MODULE_PURGE" == "1" ]] && echo "module purge"
     local m
@@ -285,26 +294,52 @@ _configure() {
     globus-compute-endpoint configure "$ENDPOINT_NAME"
   fi
 
+  local init
+  init="$(_worker_init)"
+  # The raw block below cannot carry its own terminator: a literal endraw tag
+  # would close it early and the endpoint would fail to render the template.
+  # Refuse before writing anything rather than emit a broken profile.
+  if grep -Eq '\{%-?[[:space:]]*endraw' <<<"$init"; then
+    echo "ERROR: MODULES or WORKER_INIT_EXTRA contains a Jinja endraw tag, which" >&2
+    echo "  user_config_template.yaml.j2 cannot carry. Remove it and re-run." >&2
+    return 1
+  fi
+
+  # globus-compute-endpoint 4.x splits the config: config.yaml holds only the
+  # endpoint's own settings and refuses to start if it contains `engine`; the
+  # engine and everything per-worker goes in user_config_template.yaml.j2,
+  # which is rendered as a Jinja template when the endpoint starts.
   {
     echo "display_name: $ENDPOINT_NAME"
-    [[ -n "$AMQP_PORT" ]] && echo "amqp_port: $AMQP_PORT"
+    if [[ -n "$AMQP_PORT" ]]; then echo "amqp_port: $AMQP_PORT"; fi
+  } > "$ep_dir/config.yaml"
+
+  {
+    # The endpoint stops itself after a long idle rather than holding a
+    # scheduler allocation forever; the soft count releases blocks first.
+    echo "idle_heartbeats_soft: 10"
+    echo "idle_heartbeats_hard: 5760"
+    echo
     echo "engine:"
     echo "  type: GlobusComputeEngine"
     echo "  max_workers_per_node: $MAX_WORKERS_PER_NODE"
     echo "  provider:"
     _provider_block
     echo "    worker_init: |"
-    _worker_init | sed 's/^/      /'
-    # The endpoint stops itself after a long idle rather than holding a
-    # scheduler allocation forever; the soft count releases blocks first.
-    echo "idle_heartbeats_soft: 10"
-    echo "idle_heartbeats_hard: 5760"
-  } > "$ep_dir/config.yaml"
+    # Wrapped in a Jinja raw block so a `{{`, `{%` or `{#` in MODULES or
+    # WORKER_INIT_EXTRA reaches the shell verbatim instead of being rendered.
+    # The tags sit inside the first and last lines so the block scalar's
+    # indentation is unchanged after rendering.
+    sed -e 's/^/      /' -e '1s/^      /      {% raw %}/' -e '$s/$/{% endraw %}/' <<<"$init"
+  } > "$ep_dir/user_config_template.yaml.j2"
 
-  echo "Wrote $ep_dir/config.yaml:"
-  echo
-  sed 's/^/  /' "$ep_dir/config.yaml"
-  echo
+  local f
+  for f in config.yaml user_config_template.yaml.j2; do
+    echo "Wrote $ep_dir/$f:"
+    echo
+    sed 's/^/  /' "$ep_dir/$f"
+    echo
+  done
   echo "Next: $(basename "$0") start"
 }
 
@@ -359,17 +394,30 @@ _check() {
     missing=1
   fi
 
-  if [[ -f "$HOME/.globus_compute/$ENDPOINT_NAME/config.yaml" ]]; then
-    _check_line "ok " "config -- ~/.globus_compute/$ENDPOINT_NAME/config.yaml"
+  # shellcheck disable=SC2088  # display text, not a path to expand
+  local ep_rel="~/.globus_compute/$ENDPOINT_NAME"
+  local ep_dir="$HOME/.globus_compute/$ENDPOINT_NAME"
+  if [[ -f "$ep_dir/config.yaml" ]] && grep -q '^engine:' "$ep_dir/config.yaml"; then
+    # The pre-4.x layout. globus-compute-endpoint 4.x refuses to start on it.
+    _check_line TODO "$ep_rel/config.yaml has an engine block (old layout) -- re-run: $(basename "$0") configure"
+    missing=1
+  elif [[ ! -f "$ep_dir/config.yaml" ]]; then
+    _check_line TODO "no $ep_rel/config.yaml -- run: $(basename "$0") configure"
+    missing=1
+  elif [[ -f "$ep_dir/user_config_template.yaml.j2" ]] \
+      && grep -q '^engine:' "$ep_dir/user_config_template.yaml.j2"; then
+    _check_line "ok " "config -- $ep_rel/config.yaml + user_config_template.yaml.j2"
   else
-    _check_line TODO "no config -- run: $(basename "$0") configure"
+    _check_line TODO "no engine in $ep_rel/user_config_template.yaml.j2 -- run: $(basename "$0") configure"
     missing=1
   fi
 
   if command -v tmux &>/dev/null; then
     _check_line "ok " "tmux available"
+  elif command -v screen &>/dev/null; then
+    _check_line "ok " "no tmux; screen available -- start will use screen"
   else
-    _check_line TODO "no tmux -- the endpoint would die with your ssh session"
+    _check_line TODO "no tmux or screen -- start prints a nohup line to use instead"
     missing=1
   fi
 
@@ -390,7 +438,15 @@ _do_start() {
   # `globus-compute-endpoint start` against a profile that is already Running
   # takes the live endpoint down rather than no-opping, and reports success
   # while doing it. Refuse, and name the verb that works.
-  if globus-compute-endpoint list 2>/dev/null | grep -q "Running.*$ENDPOINT_NAME"; then
+  # Captured, not piped: under pipefail an early `grep -q` exit can SIGPIPE
+  # the list and turn a match into a miss.
+  local listing
+  listing="$(globus-compute-endpoint list 2>/dev/null || true)"
+  # Compare whole table cells, so a running "uxarray-test" is not "uxarray".
+  if awk -F'|' -v name="$ENDPOINT_NAME" '
+      { for (i = 1; i <= NF; i++) gsub(/^[ \t]+|[ \t]+$/, "", $i) }
+      $3 == "Running" && $4 == name { found = 1 }
+      END { exit !found }' <<<"$listing"; then
     echo "ERROR: '$ENDPOINT_NAME' is already Running -- starting again would stop it." >&2
     echo "  Use: $(basename "$0") restart" >&2
     return 1
@@ -401,6 +457,34 @@ _do_start() {
 
 _start() {
   _require_env_choice start
+  if ! command -v tmux &>/dev/null; then
+    if command -v screen &>/dev/null; then
+      # tmux -A reattaches; screen -dmS would start a second endpoint instead.
+      # `screen -ls` exits non-zero even when sessions exist, so capture its
+      # output rather than piping it (pipefail would hide the match).
+      local sessions
+      sessions="$(screen -ls 2>/dev/null || true)"
+      if grep -q "[0-9]\.${TMUX_SESSION}[[:space:]]" <<<"$sessions"; then
+        echo "screen session '$TMUX_SESSION' already exists; attach with: screen -r $TMUX_SESSION"
+        return 0
+      fi
+      echo "No tmux; launching detached screen session '$TMUX_SESSION'..."
+      # Same trailing shell as the tmux branch, so an error stays on screen.
+      screen -dmS "$TMUX_SESSION" bash -lc "bash -l \"$0\" _do_start; exec bash -l"
+      echo "Attach with: screen -r $TMUX_SESSION"
+      return 0
+    fi
+    # Carry the settings _do_start reads, so the printed line works even when
+    # they were given as one-command prefixes (VENV=... endpoint.sh start).
+    local overrides="" v
+    for v in ENDPOINT_NAME CONDA_ENV VENV MODULES MODULE_PURGE; do
+      if [[ -n "${!v:-}" ]]; then overrides+="$v=$(printf '%q' "${!v}") "; fi
+    done
+    echo "ERROR: neither tmux nor screen is available, and the endpoint would" >&2
+    echo "  die with your ssh session. Start it in the foreground under nohup:" >&2
+    echo "  ${overrides}nohup bash -l $(printf '%q' "$0") _do_start > ~/$(printf '%q' "$ENDPOINT_NAME-endpoint.log") 2>&1 &" >&2
+    return 1
+  fi
   if [[ -z "${TMUX:-}" ]]; then
     echo "Launching tmux session '$TMUX_SESSION'..."
     # -A: attach if it exists, create otherwise. The trailing shell keeps the
@@ -455,7 +539,7 @@ case "${1:-}" in
   check)     _check ;;
   configure) _configure ;;
   start)     _start ;;
-  _do_start) _do_start ;;  # internal: invoked by tmux
+  _do_start) _do_start ;;  # foreground; invoked by tmux/screen, or via nohup
   restart)   _restart ;;
   status)    _status ;;
   uuid)      _uuid ;;
