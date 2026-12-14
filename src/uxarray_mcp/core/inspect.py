@@ -51,7 +51,8 @@ def _load_grid(grid_path: str) -> Any:
             raise ValueError(
                 "Invalid HEALPix format. Use 'healpix:<zoom_level>' (e.g., 'healpix:2')."
             ) from None
-        raise RuntimeError(f"Failed to load mesh file: {exc}") from exc
+        kind = ValueError if isinstance(exc, (ValueError, KeyError)) else RuntimeError
+        raise kind(f"Failed to load mesh file {grid_path}: {exc}") from exc
 
 
 def _load_dataset(grid_path: str, data_path: str) -> Any:
@@ -60,7 +61,8 @@ def _load_dataset(grid_path: str, data_path: str) -> Any:
     try:
         return load_dataset(grid_path, data_path)
     except Exception as exc:
-        raise RuntimeError(f"Failed to load dataset: {exc}") from exc
+        kind = ValueError if isinstance(exc, (ValueError, KeyError)) else RuntimeError
+        raise kind(f"Failed to load dataset: {exc}") from exc
 
 
 def _edge_count(grid: Any, n_face: int) -> dict[str, Any]:
@@ -166,6 +168,8 @@ def calculate_area(
     grid = _load_grid(grid_path)
     try:
         return compute_area_stats(grid, sphere_radius=sphere_radius)
+    except ValueError:
+        raise
     except Exception as exc:
         raise RuntimeError(f"Failed to calculate face areas: {exc}") from exc
 

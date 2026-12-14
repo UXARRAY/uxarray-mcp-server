@@ -13,7 +13,7 @@ from typing import Any
 
 import matplotlib
 
-from uxarray_mcp.core.dims import face_slice_selection, reduce_to_face
+from uxarray_mcp.core.dims import check_bounds, face_slice_selection, reduce_to_face
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -61,6 +61,7 @@ def _wants_raster(n_face: int, force_raster: bool) -> bool:
 def _crop(grid: Any, lon_bounds: Any, lat_bounds: Any) -> Any:
     if lon_bounds is None or lat_bounds is None:
         return grid
+    check_bounds(lon_bounds, lat_bounds)
     return grid.subset.bounding_box(
         lon_bounds=list(lon_bounds), lat_bounds=list(lat_bounds)
     )

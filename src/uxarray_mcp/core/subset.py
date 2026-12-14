@@ -20,6 +20,7 @@ from uxarray_mcp.core.coverage import (
     mesh_extent,
     subset_coverage_warning_codes,
 )
+from uxarray_mcp.core.dims import check_bounds
 from uxarray_mcp.core.fields import load_face_variable, summarize_array, summarize_grid
 from uxarray_mcp.core.mesh import load_grid
 
@@ -66,6 +67,7 @@ def subset_bbox(
     variable_name: str | None = None,
 ) -> dict[str, Any]:
     """Keep faces whose whole spherical footprint lies inside a lon/lat box."""
+    check_bounds(lon_bounds, lat_bounds)
     grid = load_grid(grid_path)
     bounds = (tuple(lon_bounds), tuple(lat_bounds))
     subset_grid = grid.subset.bounding_box(*bounds)

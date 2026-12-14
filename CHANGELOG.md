@@ -7,6 +7,23 @@ built against; see `docs/release.md`. Versions through `0.3.1` were SemVer.
 ## Unreleased
 
 ### Fixed
+- Data written for a different grid (768 values on a 192-face grid) was
+  accepted and `compute`/`inspect_dataset` reported `complete`. Loading now
+  refuses when a face, node or edge dimension does not match the grid.
+- A missing local path was sent to the `default_endpoint` even when that
+  endpoint's `path_prefixes` did not claim it, and came back as an unrelated
+  Globus `409 RESOURCE_CONFLICT`. It is now a `FileNotFoundError`.
+- `subset` with `shape="circle"` or `"nearest"` always failed with
+  `Unknown selection 'bounding_circle'`; it passed the wrong selection names.
+- An out-of-range `time_index`/`level_index` gave an `IndexError` or hidden
+  `RuntimeError` from netCDF4; it now names the valid range.
+- `subset`/`plot` with a one-element `lon_bounds` raised `IndexError` inside
+  UXarray; `compute(area)` with `sphere_radius <= 0` returned results;
+  `plot` with `width <= 0` gave a matplotlib error; `export` checked `format`
+  only after loading the data and hid write errors such as a read-only
+  directory. Each is now a `ValueError` saying what to change.
+- A data file passed as `grid_path`, and YAC unavailable/limitation messages,
+  were hidden as `RuntimeError`; they now reach the client.
 - A bad argument reached the client as `Tool 'compute' execution failed`.
   toolregistry-server hides exception text, so the message the tool had
   written, such as "Unknown statistic 'mean'. One of: area, zonal_mean, ...",

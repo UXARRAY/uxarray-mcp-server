@@ -43,7 +43,7 @@ def _run_remap(uxda: Any, target_grid: Any, plan: RemapPlan, remap_to: str) -> A
             )
         except Exception as exc:
             if "yac" in type(exc).__name__.lower() or "yac.core" in str(exc):
-                raise RuntimeError(yac_unavailable_message("local machine")) from exc
+                raise ValueError(yac_unavailable_message("local machine")) from exc
             raise
     return getattr(uxda.remap, plan.method)(target_grid, remap_to=remap_to)
 
@@ -173,9 +173,9 @@ def remap_to_rectilinear(
         if plan.backend == "yac" and (
             "yac" in type(exc).__name__.lower() or "yac.core" in str(exc)
         ):
-            raise RuntimeError(yac_unavailable_message("local machine")) from exc
+            raise ValueError(yac_unavailable_message("local machine")) from exc
         if plan.backend == "yac" and "Cannot reshape remapped data" in str(exc):
-            raise RuntimeError(
+            raise ValueError(
                 f"{exc} This is a known UXarray limitation of backend='yac' "
                 "when target_lon spans the full 360 degrees. Use a regional "
                 "target_lon, or backend='uxarray' for a global one."
