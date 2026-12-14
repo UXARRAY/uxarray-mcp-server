@@ -35,6 +35,16 @@ built against; see `docs/release.md`. Versions through `0.3.1` were SemVer.
   `standard_name` and `long_name` it read from each component and the words
   it looks for (`eastward`/`zonal`, `northward`/`meridional`). Before, it said
   only "Name the eastward/northward components".
+- `scripts/endpoint.sh configure` wrote the `engine` block into
+  `~/.globus_compute/<name>/config.yaml`, which globus-compute-endpoint 4.x
+  refuses to start. It now writes `display_name` (and `amqp_port`) to
+  `config.yaml` and the engine and idle heartbeats to
+  `user_config_template.yaml.j2`, with `worker_init` in a Jinja `{% raw %}`
+  block. `check` flags the old layout, `install` pins
+  `globus-compute-endpoint>=4.9.0`, and `worker_init` unsets
+  `PMI_FD PMI_RANK PMI_SIZE` like the site scripts.
+- `scripts/endpoint.sh start` needed tmux. It now falls back to
+  `screen -dmS`, and with neither prints a `nohup ... _do_start` line.
 - Without the `hpc` extra, `doctor` and every remote call reported
   `WORKER_MISSING_PACKAGE`, telling the user to fix the cluster worker when the
   package was missing on their own machine. They now return
