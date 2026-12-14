@@ -7,6 +7,17 @@ built against; see `docs/release.md`. Versions through `0.3.1` were SemVer.
 ## Unreleased
 
 ### Fixed
+- A bad argument reached the client as `Tool 'compute' execution failed`.
+  toolregistry-server hides exception text, so the message the tool had
+  written, such as "Unknown statistic 'mean'. One of: area, zonal_mean, ...",
+  stayed in the server log, and a model could only guess what to change.
+  `ValueError`, `FileNotFoundError` and `NotImplementedError` now come back as
+  `status: "error"` with `error_code` and `message`; other exceptions are still
+  hidden.
+- The `vector_calc` curl/divergence refusal now shows the `units`,
+  `standard_name` and `long_name` it read from each component and the words
+  it looks for (`eastward`/`zonal`, `northward`/`meridional`). Before, it said
+  only "Name the eastward/northward components".
 - `scripts/endpoint.sh configure` wrote the `engine` block into
   `~/.globus_compute/<name>/config.yaml`, which globus-compute-endpoint 4.x
   refuses to start. It now writes `display_name` (and `amqp_port`) to

@@ -37,6 +37,15 @@ _SLOW: frozenset[str] = frozenset(
 
 _WIRE_SAFE = "_uxarray_mcp_wire_safe"
 
+#: Errors whose message is written for the caller ("Unknown statistic 'mean'.
+#: One of: ..."). toolregistry-server replaces any exception text with a bare
+#: "Tool 'x' execution failed", so these become an error payload instead.
+_CALLER_ERRORS: tuple[type[Exception], ...] = (
+    ValueError,
+    FileNotFoundError,
+    NotImplementedError,
+)
+
 
 def _wire_safe(func: Callable[..., Any]) -> Callable[..., Any]:
     """Every result is made JSON-representable before it leaves."""
@@ -45,7 +54,14 @@ def _wire_safe(func: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(func)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
-        return json_safe(func(*args, **kwargs))
+        try:
+            return json_safe(func(*args, **kwargs))
+        except _CALLER_ERRORS as exc:
+            return {
+                "status": "error",
+                "error_code": type(exc).__name__,
+                "message": str(exc),
+            }
 
     setattr(wrapper, _WIRE_SAFE, True)
     return wrapper
