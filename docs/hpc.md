@@ -134,20 +134,32 @@ export MODULES="conda"              # whatever your site needs, in order
 
 ./scripts/endpoint.sh install       # create the env, install the worker packages
 ./scripts/endpoint.sh check         # report what is ready; changes nothing
-./scripts/endpoint.sh configure     # write ~/.globus_compute/uxarray/config.yaml
-./scripts/endpoint.sh start         # starts inside tmux, prints the UUID on first run
+./scripts/endpoint.sh configure     # write config.yaml + user_config_template.yaml.j2
+./scripts/endpoint.sh start         # starts inside tmux (or screen), prints the UUID on first run
 ./scripts/endpoint.sh uuid          # print the UUID again later
 ```
 
 `install` runs `pip install "uxarray[geo,viz]" netCDF4 h5netcdf
-globus-compute-endpoint` then `pip install --no-deps uxarray-mcp`.
-`configure` writes a `LocalProvider` config whose `worker_init` starts with
-`unset PYTHONPATH` (so the login node's site-packages cannot shadow the
-worker's), then loads `MODULES` and activates the env. `start` creates its own
-tmux session, `uxarray-endpoint`; run it from outside tmux. The first start
-runs an OAuth flow and prints the UUID. `start` against a profile that is
-already Running would stop it while reporting success, so the script refuses
-and tells you to use `restart`.
+"globus-compute-endpoint>=4.9.0"` then `pip install --no-deps uxarray-mcp`.
+`configure` writes the globus-compute-endpoint 4.x layout under
+`~/.globus_compute/<ENDPOINT_NAME>/`: `config.yaml` holds only `display_name`
+(and `amqp_port` when `AMQP_PORT` is set), and `user_config_template.yaml.j2`
+holds the idle heartbeats and the `engine` block. 4.x refuses to start an
+endpoint whose `config.yaml` contains `engine`, and `check` flags that old
+layout; re-run `configure` to fix it. The template is a `LocalProvider` config
+whose `worker_init` starts with `unset PYTHONPATH` (so the login node's
+site-packages cannot shadow the worker's) and `unset PMI_FD PMI_RANK
+PMI_SIZE`, then loads `MODULES` and activates the env. `worker_init` is
+wrapped in `{% raw %}`, so Jinja syntax in `WORKER_INIT_EXTRA` reaches the
+shell unchanged.
+
+`start` creates its own tmux session, `uxarray-endpoint`; run it from outside
+tmux. Without tmux it uses a detached `screen -dmS` session (`screen -r
+uxarray-endpoint` to attach). With neither, it prints a `nohup ...
+endpoint.sh _do_start` line: `_do_start` runs the endpoint in the foreground
+with no session manager. The first start runs an OAuth flow and prints the
+UUID. `start` against a profile that is already Running would stop it while
+reporting success, so the script refuses and tells you to use `restart`.
 
 Once the login-node round trip works, move the workers onto the scheduler:
 
