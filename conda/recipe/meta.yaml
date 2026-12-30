@@ -1,5 +1,5 @@
 {% set name = "uxarray-mcp" %}
-{% set version = "2026.11.1" %}
+{% set version = "2026.12.0" %}
 {% set python_min = "3.12" %}
 
 package:
@@ -21,18 +21,18 @@ requirements:
   host:
     - python {{ python_min }}
     - pip
-    - uv-build >=0.9.26,<0.10.0
+    - uv-build >=0.9.26,<0.15.0
   run:
     # Core package only; globus-compute-sdk stays a pip extra.
     - python >={{ python_min }}
-    - toolregistry-server >=0.9.0
-    - toolregistry >=0.21.0
+    - toolregistry-server >=0.13.0
+    - toolregistry >=0.24.0
     - mcp >=1.27,<3
     - holoviews >=1.19.0
     - matplotlib-base >=3.9.0
-    - netcdf4 >=1.6
+    - netcdf4 >=1.7.2
     - pyyaml >=6.0.1
-    - uxarray >=2026.10.1
+    - uxarray >=2026.12.0,<2027.1
 
 test:
   requires:

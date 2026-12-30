@@ -50,19 +50,26 @@ async def connect(
 ) -> AsyncIterator[tuple[ClientSession, Any]]:
     """Run the real MCP server in-process; yield a connected client session.
 
-    The server is driven through ``Server.run`` with the same initialisation
-    options the stdio entry point builds, so the ``tools/list`` cache hints
-    and the tools-changed notification options are the ones users get.
+    The server is driven through ``NativeMCPServer.handle_message`` over an
+    in-memory stream pair, so every request and response goes through the
+    SDK client's framing, validation and error mapping exactly as it would
+    over stdio.
 
     ``modern=True`` negotiates through ``server/discover`` (2026-07-28)
     instead of ``initialize``. Extension capabilities such as skills exist
     only on that wire; the legacy handshake sieves them out.
     """
-    from toolregistry_server.adapters.mcp._compat import (
-        tools_changed_notification_options,
+    from mcp.shared.message import SessionMessage
+    from mcp.types import JSONRPCMessage
+    from pydantic import TypeAdapter
+    from toolregistry_server._vendor.mcp_server import (
+        MODERN_PROTOCOL_VERSIONS,
+        PROTOCOL_VERSION_META_KEY,
     )
 
+    msg_adapter: TypeAdapter[Any] = TypeAdapter(JSONRPCMessage)
     server = make_mcp_server()
+    default_protocol = MODERN_PROTOCOL_VERSIONS[0] if modern else None
 
     async with create_client_server_memory_streams() as (
         client_streams,
@@ -73,16 +80,40 @@ async def connect(
         async with anyio.create_task_group() as tg:
 
             async def _serve() -> None:
-                await server.run(
-                    read_server,
-                    write_server,
-                    server.create_initialization_options(
-                        notification_options=tools_changed_notification_options(),
-                    ),
-                )
+                protocol_version: str | None = default_protocol
+                async with read_server, write_server:
+                    async for item in read_server:
+                        if isinstance(item, Exception):
+                            raise item
+                        payload = item.message.model_dump(
+                            by_alias=True, mode="json", exclude_none=True
+                        )
+                        params = payload.get("params")
+                        if isinstance(params, dict):
+                            meta = params.get("_meta")
+                            if isinstance(meta, dict) and isinstance(
+                                meta.get(PROTOCOL_VERSION_META_KEY), str
+                            ):
+                                protocol_version = meta[PROTOCOL_VERSION_META_KEY]
+                        reply = await server.handle_message(
+                            payload, protocol_version=protocol_version
+                        )
+                        if reply is not None:
+                            if payload.get("method") == "initialize" and isinstance(
+                                reply.get("result"), dict
+                            ):
+                                negotiated = reply["result"].get("protocolVersion")
+                                if isinstance(negotiated, str):
+                                    protocol_version = negotiated
+                            await write_server.send(
+                                SessionMessage(
+                                    message=msg_adapter.validate_python(reply)
+                                )
+                            )
 
             tg.start_soon(_serve)
             async with ClientSession(*client_streams) as session:
                 init = await (session.discover() if modern else session.initialize())
                 yield session, init
             tg.cancel_scope.cancel()
+            await server.aclose()

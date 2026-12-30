@@ -176,11 +176,8 @@ def cross_section(
         "latitude": latitude,
         "longitude": longitude,
     }
-    try:
-        subset_grid = _select(grid)
-    except ValueError as exc:
-        if "No intersections found" not in str(exc):
-            raise
+
+    def _empty_result() -> dict[str, Any]:
         result.update(
             {
                 "subset_grid": None,
@@ -196,6 +193,16 @@ def cross_section(
             selection_rule="face_intersects_line",
         )
         return _finish(result, coverage)
+
+    try:
+        subset_grid = _select(grid)
+    except ValueError as exc:
+        if "No intersections found" not in str(exc):
+            raise
+        return _empty_result()
+
+    if subset_grid.n_face == 0:
+        return _empty_result()
 
     subset_data, variable_summary, selected = _apply_to_field(
         grid_path, data_path, variable_name, _select
@@ -253,18 +260,24 @@ def subset_near_point(
             return obj.subset.bounding_circle(center_coord=center, r=radius)
         return obj.subset.nearest_neighbor(center_coord=center, k=k)
 
-    try:
-        subset_grid = _select(grid)
-    except ValueError as exc:
-        if "No elements found" not in str(exc) and "not enough" not in str(exc).lower():
-            raise
-        raise ValueError(
+    def _empty_error() -> ValueError:
+        return ValueError(
             f"Selection kept no faces: {selection} centred at "
             f"({center_lon}, {center_lat})"
             + (f" with radius {radius} degrees" if radius is not None else "")
             + f". The mesh covers {mesh_extent(grid)}. Move the centre inside "
             "that extent, or widen the radius."
-        ) from exc
+        )
+
+    try:
+        subset_grid = _select(grid)
+    except ValueError as exc:
+        if "No elements found" not in str(exc) and "not enough" not in str(exc).lower():
+            raise
+        raise _empty_error() from exc
+
+    if subset_grid.n_face == 0:
+        raise _empty_error()
 
     subset_data, variable_summary, selected = _apply_to_field(
         grid_path, data_path, variable_name, _select

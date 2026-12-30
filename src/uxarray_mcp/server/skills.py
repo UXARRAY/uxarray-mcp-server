@@ -210,14 +210,54 @@ def get_skill_result(uri: str) -> dict[str, Any]:
 def attach_skills(server: Any) -> Any:
     """Advertise the extension and register ``skills/list`` and ``skills/get``.
 
-    Only on mcp 2.x, which has ``add_request_handler`` and an ``extensions``
-    map. On mcp 1.x the skill files are still served through ``resources/read``
-    (see :mod:`~uxarray_mcp.server.resources`); only the extension methods are
+    Supports both ``toolregistry-server`` >= 0.11's native MCP server
+    (``register_handler``) and the official ``mcp`` 2.x SDK server
+    (``add_request_handler`` + ``extensions``). On ``mcp`` 1.x the skill files
+    are still served through ``resources/read`` (see
+    :mod:`~uxarray_mcp.server.resources`); only the extension methods are
     missing. Must run after the resource handlers are attached, because the
     spec requires the ``resources`` capability alongside the extension.
     """
     if not catalog():
         return server
+
+    if hasattr(server, "register_handler"):
+        from toolregistry_server.adapters.mcp.native_server import (
+            INVALID_PARAMS,
+            MCPError,
+        )
+
+        async def _native_list_skills(ctx: Any, params: Any) -> dict[str, Any]:
+            return list_skills_result()
+
+        async def _native_get_skill(ctx: Any, params: Any) -> dict[str, Any]:
+            uri = params.get("uri") if isinstance(params, dict) else None
+            if not isinstance(uri, str) or not uri:
+                raise MCPError(INVALID_PARAMS, "skills/get requires a string uri")
+            try:
+                return get_skill_result(uri)
+            except SkillNotFound as exc:
+                raise MCPError(INVALID_PARAMS, str(exc)) from None
+
+        server.register_handler("skills/list", _native_list_skills)
+        server.register_handler("skills/get", _native_get_skill)
+
+        # Native MCPServer derives capabilities from handlers, but extensions
+        # are advertised on modern discovery results only.
+        if hasattr(server, "_capabilities"):
+            orig_capabilities = server._capabilities
+
+            def _capabilities_with_skills(*, modern: bool) -> dict[str, Any]:
+                caps = orig_capabilities(modern=modern)
+                if modern:
+                    extensions = dict(caps.get("extensions") or {})
+                    extensions[EXTENSION_ID] = {}
+                    caps["extensions"] = extensions
+                return caps
+
+            server._capabilities = _capabilities_with_skills
+        return server
+
     if not (hasattr(server, "add_request_handler") and hasattr(server, "extensions")):
         return server
 
