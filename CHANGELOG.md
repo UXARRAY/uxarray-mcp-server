@@ -6,6 +6,17 @@ built against; see `docs/release.md`. Versions through `0.3.1` were SemVer.
 
 ## Unreleased
 
+## 2026.12.0 — 2026-12-30
+### Changed
+- Built against `uxarray 2026.12.0` (pin `>=2026.12.0,<2027.1`) and raised
+  `netcdf4>=1.7.2`, `toolregistry>=0.24.0`, and `toolregistry-server>=0.13.0`
+  (dropping the removed `[mcp]` extra now that MCP serving is built in).
+  Updated `server/app.py`, `server/resources.py`, `server/skills.py`, and the
+  in-process wire harness to target `toolregistry-server`'s native MCP server,
+  and updated `core/subset.py` for `uxarray 2026.12.0` returning empty grids
+  instead of raising `ValueError` on empty cross-sections and circles.
+  Refreshed `uv.lock` and `conda/recipe/meta.yaml` to match.
+
 ### Fixed
 - Data written for a different grid (768 values on a 192-face grid) was
   accepted and `compute`/`inspect_dataset` reported `complete`. Loading now

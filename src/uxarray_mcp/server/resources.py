@@ -237,11 +237,44 @@ def attach_artifact_resources(server: Any) -> Any:
 
     Called from both server construction sites so the surface tests exercise
     is the surface the CLI serves. The capability itself is derived by the
-    SDK from the presence of these handlers, so registering them is what
+    server from the presence of these handlers, so registering them is what
     makes ``resources`` appear in the handshake.
 
     Returns the server, so callers can wrap a constructor call in place.
     """
+    # toolregistry-server >= 0.11 serves MCP through its native zerodep
+    # dispatcher (``register_handler``) using plain JSON-RPC wire mappings.
+    if hasattr(server, "register_handler"):
+        from toolregistry_server.adapters.mcp.native_server import (
+            INVALID_PARAMS,
+            MCPError,
+        )
+
+        async def _native_list_resources(ctx: Any, params: Any) -> dict[str, Any]:
+            cursor = params.get("cursor") if isinstance(params, dict) else None
+            try:
+                page, next_cursor = _list_page(cursor)
+            except ArtifactNotServable as exc:
+                raise MCPError(INVALID_PARAMS, str(exc)) from None
+            result: dict[str, Any] = {"resources": page}
+            if next_cursor is not None:
+                result["nextCursor"] = next_cursor
+            return result
+
+        async def _native_read_resource(ctx: Any, params: Any) -> dict[str, Any]:
+            uri = params.get("uri") if isinstance(params, dict) else None
+            if not isinstance(uri, str) or not uri:
+                raise MCPError(INVALID_PARAMS, "resources/read requires a string uri")
+            try:
+                contents = _read(uri)
+            except ValueError as exc:
+                raise MCPError(INVALID_PARAMS, str(exc)) from None
+            return {"contents": [contents]}
+
+        server.register_handler("resources/list", _native_list_resources)
+        server.register_handler("resources/read", _native_read_resource)
+        return server
+
     try:
         import mcp.types as types
     except ImportError:  # pragma: no cover - MCP SDK is a hard dep of serving

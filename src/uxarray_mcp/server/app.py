@@ -51,6 +51,7 @@ class UXarrayApp(App):
         adapter = MCPAdapter(
             route_table,
             name=kwargs.pop("name", IDENTITY.name),
+            version=IDENTITY.version,
             list_tools_ttl_ms=LIST_TOOLS_TTL_MS,
             list_tools_cache_scope=LIST_TOOLS_CACHE_SCOPE,
         )
@@ -71,6 +72,7 @@ def make_mcp_server() -> Any:
     server = route_table_to_mcp_server(
         RouteTable(make_registry()),
         IDENTITY.name,
+        version=IDENTITY.version,
         list_tools_ttl_ms=LIST_TOOLS_TTL_MS,
         list_tools_cache_scope=LIST_TOOLS_CACHE_SCOPE,
     )
